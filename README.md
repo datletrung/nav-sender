@@ -1,4 +1,27 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Nav Sender
+
+Nav Sender lets you look up a destination, send it to a Comma device, and keep
+home, work, and other frequent places saved.
+
+## Setup
+
+1. Install dependencies with `npm install`.
+2. Set `DATABASE_URL` in `.env` to your PostgreSQL connection string.
+3. Generate the Prisma client and create the database tables:
+
+   ```bash
+   npm run db:generate
+   npm run db:migrate -- --name init
+   ```
+
+4. Start the app with `npm run dev`, then open `http://localhost:3000`.
+5. Add your dongle ID, Mapbox public token, and Comma JWT on the Settings page.
+
+If `COMMA_DONGLE_ID`, `NEXT_PUBLIC_MAPBOX_TOKEN`, or `COMMA_JWT` are set in
+`.env.local` before the first database setup, they are copied into the initial
+settings row. Values can be updated later in Settings. The JWT is only used on
+the server and is never returned by the settings API. Keep `.env` and
+`.env.local` private; both are ignored by git.
 
 ## Getting Started
 
