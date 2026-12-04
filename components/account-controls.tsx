@@ -41,7 +41,7 @@ export function AccountControls() {
       <span className="max-w-40 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-emerald-900/70 max-sm:hidden" title={session.user.email}>
         {session.user.email}
       </span>
-      <button className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 disabled:cursor-progress disabled:opacity-60" type="button" onClick={() => void signOut()} disabled={signingOut}>
+      <button className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 disabled:cursor-progress disabled:opacity-60 cursor-pointer" type="button" onClick={() => void signOut()} disabled={signingOut}>
         {signingOut ? "Signing out…" : "Sign out"}
       </button>
     </div>
