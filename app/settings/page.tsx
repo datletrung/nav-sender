@@ -84,33 +84,33 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="settings-page">
-      <header className="topbar settings-topbar">
+    <main className="min-h-screen bg-gradient-to-br from-stone-50 via-emerald-50 to-stone-50 px-4 pb-16 sm:px-6 lg:px-8">
+      <header className="mx-auto flex h-16 max-w-7xl items-center justify-between sm:h-20">
         <Brand />
-        <div className="topbar-right">
+        <div className="flex items-center gap-2 sm:gap-4">
           <InstallAppButton />
           <AccountControls />
-          <Link className="back-link" href="/">← Back to map</Link>
+          <Link className="text-sm font-semibold text-slate-600 hover:text-emerald-800" href="/">← Back to map</Link>
         </div>
       </header>
 
-      <section className="settings-content">
-        <div className="settings-intro">
-          <div className="eyebrow">YOUR CONNECTION</div>
-          <h1>Settings</h1>
-          <p>Connect your comma device and map. The Comma JWT stays server-side and is never shown back after saving.</p>
+      <section className="mx-auto mt-8 w-full max-w-2xl sm:mt-14">
+        <div className="mb-6">
+          <div className="text-xs font-bold tracking-widest text-emerald-800">YOUR CONNECTION</div>
+          <h1 className="mb-2 mt-2 text-4xl font-bold tracking-tight text-slate-800">Settings</h1>
+          <p className="max-w-xl text-sm leading-relaxed text-slate-500">Connect your comma device and map. The Comma JWT stays server-side and is never shown back after saving.</p>
         </div>
 
-        <form className="settings-card" onSubmit={saveSettings}>
-          <div className="settings-card-title">
-            <div className="settings-symbol">⌁</div>
+        <form className="rounded-2xl border border-slate-200 bg-white p-5 shadow-lg sm:p-7" onSubmit={saveSettings}>
+          <div className="mb-6 flex items-center gap-3">
+            <div className="grid h-11 w-11 place-items-center rounded-xl bg-emerald-50 text-2xl text-emerald-800">⌁</div>
             <div>
-              <h2>Device & map</h2>
-              <p>These details power destination search and delivery.</p>
+              <h2 className="mb-1 text-base font-bold text-slate-800">Device & map</h2>
+              <p className="text-xs text-slate-500">These details power destination search and delivery.</p>
             </div>
           </div>
 
-          <label className="field-label" htmlFor="dongle-id">COMMA DEVICE ID</label>
+          <label className="mb-2 mt-5 block text-xs font-bold tracking-widest text-slate-500" htmlFor="dongle-id">COMMA DEVICE ID</label>
           <input
             id="dongle-id"
             value={dongleId}
@@ -118,10 +118,11 @@ export default function SettingsPage() {
             placeholder="e.g. 2a4f..."
             maxLength={128}
             autoComplete="off"
+            className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-700 outline-none placeholder:font-sans placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
           />
-          <div className="field-hint">The dongle ID for the device you want to send destinations to.</div>
+          <div className="mt-1.5 text-xs text-slate-400">The dongle ID for the device you want to send destinations to.</div>
 
-          <label className="field-label" htmlFor="mapbox-token">MAPBOX PUBLIC TOKEN</label>
+          <label className="mb-2 mt-5 block text-xs font-bold tracking-widest text-slate-500" htmlFor="mapbox-token">MAPBOX PUBLIC TOKEN</label>
           <input
             id="mapbox-token"
             type="password"
@@ -130,12 +131,13 @@ export default function SettingsPage() {
             placeholder={settings?.mapboxToken ? "Saved — leave blank to keep current" : "pk.eyJ..."}
             maxLength={512}
             autoComplete="new-password"
+            className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-700 outline-none placeholder:font-sans placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
           />
-          <div className="field-hint">
+          <div className="mt-1.5 text-xs text-slate-400">
             {settings?.mapboxToken ? "A Mapbox token is connected." : "Required for the interactive map and place search."}
           </div>
 
-          <label className="field-label" htmlFor="comma-jwt">COMMA JWT</label>
+          <label className="mb-2 mt-5 block text-xs font-bold tracking-widest text-slate-500" htmlFor="comma-jwt">COMMA JWT</label>
           <input
             id="comma-jwt"
             type="password"
@@ -144,30 +146,26 @@ export default function SettingsPage() {
             placeholder={settings?.hasCommaJwt ? "Saved — leave blank to keep current" : "Paste your Comma JWT"}
             maxLength={4096}
             autoComplete="new-password"
+            className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-700 outline-none placeholder:font-sans placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
           />
-          <div className="field-hint">
+          <div className="mt-1.5 text-xs text-slate-400">
             {settings?.hasCommaJwt ? "Your Comma JWT is connected." : "Used only by the server to securely send destinations."}
           </div>
 
           {status && (
-            <div className={`status-message ${status.success ? "status-success" : "status-error"}`} role="status">
+            <div className={`mt-3 rounded-lg px-3 py-2.5 text-xs leading-relaxed ${status.success ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`} role="status">
               {status.message}
             </div>
           )}
 
-          <div className="settings-actions">
-            <span>{loading ? "Loading settings…" : "Changes are saved to your database."}</span>
-            <button type="submit" disabled={saving || loading || !dongleId.trim()}>
+          <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-5 max-sm:items-start max-sm:flex-col">
+            <span className="text-xs text-slate-400">{loading ? "Loading settings…" : "Changes are saved to your database."}</span>
+            <button className="flex h-11 items-center gap-3 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={saving || loading || !dongleId.trim()}>
               {saving ? "Saving…" : "Save settings"}
-              <span aria-hidden="true">→</span>
+              <span className="text-lg" aria-hidden="true">→</span>
             </button>
           </div>
         </form>
-
-        <div className="privacy-note">
-          <span className="privacy-icon">◈</span>
-          <span><strong>Private by design.</strong> The Comma JWT is never returned to your browser. The Mapbox token is used by the map to load and search locations.</span>
-        </div>
       </section>
     </main>
   );

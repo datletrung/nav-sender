@@ -4,6 +4,7 @@ import { getCurrentSession } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 
 const allowedKinds = new Set<string>(Object.values(DestinationKind));
+const MAX_ADDRESS_LENGTH = 300;
 
 export async function GET() {
   try {
@@ -58,10 +59,15 @@ export async function POST(request: NextRequest) {
       typeof input.latitude === "number" ? input.latitude : Number.NaN;
     const longitude =
       typeof input.longitude === "number" ? input.longitude : Number.NaN;
+    // Optional. Empty or non-string values are stored as null.
+    const rawAddress =
+      typeof input.address === "string" ? input.address.trim() : "";
+    const address = rawAddress || null;
 
     if (
       !name ||
       name.length > 160 ||
+      (address !== null && address.length > MAX_ADDRESS_LENGTH) ||
       !allowedKinds.has(kind) ||
       !Number.isFinite(latitude) ||
       !Number.isFinite(longitude) ||
@@ -90,13 +96,14 @@ export async function POST(request: NextRequest) {
       slot,
       latitude,
       longitude,
+      address,
     };
 
     const destination = slot
       ? await prisma.savedDestination.upsert({
           where: { userId_slot: { userId: session.user.id, slot } },
           create: data,
-          update: { name, latitude, longitude },
+          update: { name, latitude, longitude, address },
         })
       : await prisma.savedDestination.create({ data });
 

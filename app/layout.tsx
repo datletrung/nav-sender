@@ -1,6 +1,9 @@
 
 import type { Metadata } from "next";
 import type { Viewport } from "next";
+import { config } from '@fortawesome/fontawesome-svg-core';
+import '@fortawesome/fontawesome-svg-core/styles.css';
+config.autoAddCss = false;
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -36,7 +39,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="min-h-screen bg-stone-50 font-sans text-slate-800 antialiased">{children}</body>
     </html>
   );
 }

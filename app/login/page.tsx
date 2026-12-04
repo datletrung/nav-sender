@@ -56,25 +56,25 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="auth-page">
-      <header className="auth-topbar">
+    <main className="min-h-screen bg-gradient-to-br from-stone-50 via-emerald-50 to-stone-50 px-4 pb-10 sm:px-6">
+      <header className="mx-auto flex h-16 max-w-7xl items-center justify-between sm:h-20">
         <Brand />
         <InstallAppButton />
       </header>
 
-      <section className="auth-card" aria-labelledby="auth-title">
-        <div className="eyebrow">{creatingAccount ? "YOUR OWN SPACE" : "WELCOME BACK"}</div>
-        <h1 id="auth-title">{creatingAccount ? "Create your account" : "Sign in"}</h1>
-        <p className="auth-description">
+      <section className="mx-auto mt-8 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:mt-16 sm:p-8" aria-labelledby="auth-title">
+        <div className="text-xs font-bold tracking-widest text-emerald-800">{creatingAccount ? "YOUR OWN SPACE" : "WELCOME BACK"}</div>
+        <h1 id="auth-title" className="mb-2 mt-3 text-3xl font-bold tracking-tight text-slate-800">{creatingAccount ? "Create your account" : "Sign in"}</h1>
+        <p className="text-sm leading-relaxed text-slate-500">
           {creatingAccount
             ? "Your device, destinations, and settings stay private to you."
             : "Sign in to get back to your saved places and device."}
         </p>
 
-        <form className="auth-form" onSubmit={submit}>
+        <form className="mt-6" onSubmit={submit}>
           {creatingAccount && (
             <>
-              <label className="field-label" htmlFor="account-name">YOUR NAME</label>
+              <label className="mb-2 mt-4 block text-xs font-bold tracking-widest text-slate-500" htmlFor="account-name">YOUR NAME</label>
               <input
                 id="account-name"
                 value={name}
@@ -83,11 +83,12 @@ export default function LoginPage() {
                 autoComplete="name"
                 maxLength={80}
                 required
+                className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
               />
             </>
           )}
 
-          <label className="field-label" htmlFor="account-email">EMAIL ADDRESS</label>
+          <label className="mb-2 mt-4 block text-xs font-bold tracking-widest text-slate-500" htmlFor="account-email">EMAIL ADDRESS</label>
           <input
             id="account-email"
             type="email"
@@ -97,9 +98,10 @@ export default function LoginPage() {
             autoComplete="email"
             maxLength={254}
             required
+            className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
           />
 
-          <label className="field-label" htmlFor="account-password">PASSWORD</label>
+          <label className="mb-2 mt-4 block text-xs font-bold tracking-widest text-slate-500" htmlFor="account-password">PASSWORD</label>
           <input
             id="account-password"
             type="password"
@@ -110,21 +112,23 @@ export default function LoginPage() {
             minLength={creatingAccount ? 12 : 1}
             maxLength={128}
             required
+            className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
           />
 
-          {error && <div className="auth-error" role="alert">{error}</div>}
+          {error && <div className="mt-3 rounded-lg bg-red-50 px-3 py-2.5 text-xs leading-relaxed text-red-800" role="alert">{error}</div>}
 
-          <button className="auth-submit" type="submit" disabled={submitting || isPending}>
+          <button className="mt-6 flex h-11 w-full items-center justify-between rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white disabled:cursor-progress disabled:opacity-60" type="submit" disabled={submitting || isPending}>
             {submitting
               ? creatingAccount ? "Creating account…" : "Signing in…"
               : creatingAccount ? "Create account" : "Sign in"}
-            {!submitting && <span aria-hidden="true">→</span>}
+            {!submitting && <span className="text-lg" aria-hidden="true">→</span>}
           </button>
         </form>
 
-        <div className="auth-switch">
+        <div className="mt-5 flex justify-center gap-1 text-xs text-slate-500">
           {creatingAccount ? "Already have an account?" : "New to Nav Sender?"}
           <button
+            className="font-bold text-emerald-800"
             type="button"
             onClick={() => {
               setCreatingAccount((current) => !current);
@@ -134,7 +138,7 @@ export default function LoginPage() {
             {creatingAccount ? "Sign in" : "Create account"}
           </button>
         </div>
-        <div className="auth-privacy">
+        <div className="mt-6 border-t border-slate-100 pt-4 text-center text-xs leading-relaxed text-slate-400">
           Your settings and saved places are only accessible from your account.
         </div>
       </section>

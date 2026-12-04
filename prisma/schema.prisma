@@ -87,6 +87,7 @@ model SavedDestination {
   userId    String
   user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
+  address   String?
   kind      DestinationKind
   slot      String?
   latitude  Float

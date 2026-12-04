@@ -3,9 +3,9 @@ import Link from "next/link";
 
 export function Brand() {
   return (
-    <Link className="brand" href="/" aria-label="Nav Sender home">
+    <Link className="inline-flex shrink-0 items-center" href="/" aria-label="Nav Sender home">
       <Image
-        className="brand-logo"
+        className="block h-auto w-44"
         src="/nav-sender-logo.svg"
         alt=""
         width={220}
