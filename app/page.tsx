@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -83,23 +84,46 @@ const placeTitle =
 const placeSub =
   "overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-400";
 
+const SEARCH_DEBOUNCE = 1200;
+
 export default function Home() {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
   const marker = useRef<mapboxgl.Marker | null>(null);
 
+  const skipNextMainSearch = useRef(false);
+
+  // Main search request management.
+  const mainSearchController = useRef<AbortController | null>(null);
+  const mainSearchInFlight = useRef<string | null>(null);
+  const mainSearchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Modal search request management.
+  const modalSearchController = useRef<AbortController | null>(null);
+  const modalSearchInFlight = useRef<string | null>(null);
+  const modalSearchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [settings, setSettings] = useState<Settings | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
   const [loading, setLoading] = useState(true);
+
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+
   const [destination, setDestination] = useState<Location | null>(null);
+
   const [sending, setSending] = useState(false);
   const [clearing, setClearing] = useState(false);
+
   const [status, setStatus] = useState<{
     message: string;
     success: boolean;
+  } | null>(null);
+
+  const [userLocation, setUserLocation] = useState<{
+    latitude: number;
+    longitude: number;
   } | null>(null);
 
   const [modalKind, setModalKind] = useState<DestinationKind>("SAVED");
@@ -111,6 +135,10 @@ export default function Home() {
   const [modalSaving, setModalSaving] = useState(false);
   const [modalError, setModalError] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+
+  // --------------------------------------------------
+  // LOAD SAVED PLACES
+  // --------------------------------------------------
 
   const loadPlaces = useCallback(async () => {
     const response = await fetch("/api/destinations", {
@@ -190,6 +218,10 @@ export default function Home() {
     };
   }, []);
 
+  // --------------------------------------------------
+  // MAP INITIALIZATION
+  // --------------------------------------------------
+
   useEffect(() => {
     if (!mapContainer.current || map.current || !settings?.mapboxToken) {
       return;
@@ -231,58 +263,378 @@ export default function Home() {
     };
   }, [settings?.mapboxToken]);
 
-  const search = async (value: string) => {
-    if (!settings?.mapboxToken || !value.trim()) return [];
+  // --------------------------------------------------
+  // USER LOCATION
+  // --------------------------------------------------
 
-    const response = await fetch(
-      `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(
-        value
-      )}.json?access_token=${encodeURIComponent(
-        settings.mapboxToken
-      )}&limit=6&types=address,poi,place,locality,postcode`
-    );
+  useEffect(() => {
+    if (!navigator.geolocation) return;
 
-    if (!response.ok) {
-      throw new Error("Location search failed.");
-    }
-
-    const data = await response.json();
-
-    return (data.features || []) as SearchResult[];
-  };
-
-  async function searchMain(event: React.FormEvent) {
-    event.preventDefault();
-    setSearching(true);
-    setStatus(null);
-
-    try {
-      const found = await search(query);
-      setResults(found);
-
-      if (!found.length) {
-        setStatus({
-          message: "No locations found.",
-          success: false,
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
         });
+      },
+      (error) => {
+        console.warn("Could not get user location:", error.message);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
       }
-    } catch (error) {
-      setStatus({
-        message:
-          error instanceof Error
-            ? error.message
-            : "Location search failed.",
-        success: false,
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!userLocation || !map.current || destination) return;
+
+    map.current.flyTo({
+      center: [userLocation.longitude, userLocation.latitude],
+      zoom: 13,
+      essential: true,
+    });
+  }, [userLocation, destination]);
+
+  // --------------------------------------------------
+  // MAPBOX SEARCH FUNCTION
+  // --------------------------------------------------
+
+  const search = useCallback(
+    async (
+      value: string,
+      signal?: AbortSignal
+    ): Promise<SearchResult[]> => {
+      if (!settings?.mapboxToken || !value.trim()) return [];
+
+      const params = new URLSearchParams({
+        access_token: settings.mapboxToken,
+        limit: "6",
+        types: "address,poi,place,locality,postcode",
       });
-    } finally {
-      setSearching(false);
+
+      if (userLocation) {
+        params.set(
+          "proximity",
+          `${userLocation.longitude},${userLocation.latitude}`
+        );
+      }
+
+      const response = await fetch(
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(
+          value
+        )}.json?${params.toString()}`,
+        { signal }
+      );
+
+      if (!response.ok) {
+        throw new Error("Location search failed.");
+      }
+
+      const data = await response.json();
+
+      return (data.features || []) as SearchResult[];
+    },
+    [settings?.mapboxToken, userLocation]
+  );
+
+  // --------------------------------------------------
+  // MAIN SEARCH EXECUTION
+  // --------------------------------------------------
+
+  const runMainSearch = useCallback(
+    async (value: string) => {
+      const normalized = value.trim();
+
+      if (
+        normalized.length < 3 ||
+        !settings?.mapboxToken
+      ) {
+        return;
+      }
+
+      // Prevent duplicate requests.
+      if (mainSearchInFlight.current === normalized) {
+        return;
+      }
+
+      // Cancel a pending debounce.
+      if (mainSearchTimeout.current) {
+        clearTimeout(mainSearchTimeout.current);
+        mainSearchTimeout.current = null;
+      }
+
+      // Cancel an older request.
+      mainSearchController.current?.abort();
+
+      const controller = new AbortController();
+
+      mainSearchController.current = controller;
+      mainSearchInFlight.current = normalized;
+
+      setSearching(true);
+      setResults([]);
+
+      try {
+        const found = await search(normalized, controller.signal);
+
+        if (!controller.signal.aborted) {
+          setResults(found);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setResults([]);
+          console.error("Location search failed:", error);
+        }
+      } finally {
+        // Only the current request can update the search state.
+        if (mainSearchController.current === controller) {
+          mainSearchController.current = null;
+          mainSearchInFlight.current = null;
+          setSearching(false);
+        }
+      }
+    },
+    [search, settings?.mapboxToken]
+  );
+
+  // --------------------------------------------------
+  // MODAL SEARCH EXECUTION
+  // --------------------------------------------------
+
+  const runModalSearch = useCallback(
+    async (value: string) => {
+      const normalized = value.trim();
+
+      if (
+        !modalOpen ||
+        modalLocation ||
+        normalized.length < 3 ||
+        !settings?.mapboxToken
+      ) {
+        return;
+      }
+
+      // Prevent duplicate requests.
+      if (modalSearchInFlight.current === normalized) {
+        return;
+      }
+
+      // Cancel pending debounce.
+      if (modalSearchTimeout.current) {
+        clearTimeout(modalSearchTimeout.current);
+        modalSearchTimeout.current = null;
+      }
+
+      // Cancel previous request.
+      modalSearchController.current?.abort();
+
+      const controller = new AbortController();
+
+      modalSearchController.current = controller;
+      modalSearchInFlight.current = normalized;
+
+      setModalSearching(true);
+      setModalError("");
+      setModalResults([]);
+
+      try {
+        const found = await search(normalized, controller.signal);
+
+        if (!controller.signal.aborted) {
+          setModalResults(found);
+
+          if (!found.length) {
+            setModalError("No locations found. Try another search.");
+          }
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setModalError(
+            error instanceof Error
+              ? error.message
+              : "Location search failed."
+          );
+        }
+      } finally {
+        if (modalSearchController.current === controller) {
+          modalSearchController.current = null;
+          modalSearchInFlight.current = null;
+          setModalSearching(false);
+        }
+      }
+    },
+    [
+      search,
+      settings?.mapboxToken,
+      modalOpen,
+      modalLocation,
+    ]
+  );
+
+  // --------------------------------------------------
+  // MAIN SEARCH DEBOUNCE
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const value = query.trim();
+
+    // Clear previous scheduled search.
+    if (mainSearchTimeout.current) {
+      clearTimeout(mainSearchTimeout.current);
+      mainSearchTimeout.current = null;
     }
-  }
+
+    // Abort previous request when the query changes.
+    mainSearchController.current?.abort();
+    mainSearchController.current = null;
+    mainSearchInFlight.current = null;
+
+    if (skipNextMainSearch.current) {
+      skipNextMainSearch.current = false;
+      setSearching(false);
+      return;
+    }
+
+    if (
+      !value ||
+      value.length < 3 ||
+      !settings?.mapboxToken ||
+      destination?.name === value
+    ) {
+      setResults([]);
+      setSearching(false);
+      return;
+    }
+
+    // Show loading immediately, even during debounce.
+    setSearching(true);
+    setResults([]);
+
+    mainSearchTimeout.current = setTimeout(() => {
+      mainSearchTimeout.current = null;
+      void runMainSearch(value);
+    }, SEARCH_DEBOUNCE);
+
+    return () => {
+      if (mainSearchTimeout.current) {
+        clearTimeout(mainSearchTimeout.current);
+        mainSearchTimeout.current = null;
+      }
+
+      mainSearchController.current?.abort();
+
+      mainSearchController.current = null;
+      mainSearchInFlight.current = null;
+    };
+  }, [
+    query,
+    settings?.mapboxToken,
+    userLocation,
+    destination,
+    runMainSearch,
+  ]);
+
+  // --------------------------------------------------
+  // MODAL SEARCH DEBOUNCE
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const value = modalQuery.trim();
+
+    if (modalSearchTimeout.current) {
+      clearTimeout(modalSearchTimeout.current);
+      modalSearchTimeout.current = null;
+    }
+
+    modalSearchController.current?.abort();
+    modalSearchController.current = null;
+    modalSearchInFlight.current = null;
+
+    if (
+      !modalOpen ||
+      modalLocation ||
+      !value ||
+      value.length < 3 ||
+      !settings?.mapboxToken
+    ) {
+      setModalResults([]);
+      setModalSearching(false);
+      return;
+    }
+
+    setModalSearching(true);
+    setModalResults([]);
+    setModalError("");
+
+    modalSearchTimeout.current = setTimeout(() => {
+      modalSearchTimeout.current = null;
+      void runModalSearch(value);
+    }, SEARCH_DEBOUNCE);
+
+    return () => {
+      if (modalSearchTimeout.current) {
+        clearTimeout(modalSearchTimeout.current);
+        modalSearchTimeout.current = null;
+      }
+
+      modalSearchController.current?.abort();
+
+      modalSearchController.current = null;
+      modalSearchInFlight.current = null;
+    };
+  }, [
+    modalQuery,
+    modalOpen,
+    modalLocation,
+    settings?.mapboxToken,
+    userLocation,
+    runModalSearch,
+  ]);
+
+  // --------------------------------------------------
+  // CLEANUP SEARCH REQUESTS
+  // --------------------------------------------------
+
+  useEffect(() => {
+    return () => {
+      if (mainSearchTimeout.current) {
+        clearTimeout(mainSearchTimeout.current);
+      }
+
+      if (modalSearchTimeout.current) {
+        clearTimeout(modalSearchTimeout.current);
+      }
+
+      mainSearchController.current?.abort();
+      modalSearchController.current?.abort();
+    };
+  }, []);
+
+  // --------------------------------------------------
+  // LOCATION SELECTION
+  // --------------------------------------------------
 
   function chooseLocation(location: Location) {
-    setDestination(location);
-    setQuery(location.name);
+    // Cancel pending main searches.
+    if (mainSearchTimeout.current) {
+      clearTimeout(mainSearchTimeout.current);
+      mainSearchTimeout.current = null;
+    }
+
+    mainSearchController.current?.abort();
+    mainSearchController.current = null;
+    mainSearchInFlight.current = null;
+
+    setSearching(false);
     setResults([]);
+
+    setDestination(location);
+
+    skipNextMainSearch.current = true;
+    setQuery(location.name);
     setStatus(null);
 
     if (!map.current) return;
@@ -313,37 +665,47 @@ export default function Home() {
     });
   }
 
+  // --------------------------------------------------
+  // MODAL
+  // --------------------------------------------------
+
   function openPlaceModal(kind: DestinationKind, place?: Location) {
+    if (modalSearchTimeout.current) {
+      clearTimeout(modalSearchTimeout.current);
+      modalSearchTimeout.current = null;
+    }
+
+    modalSearchController.current?.abort();
+    modalSearchController.current = null;
+    modalSearchInFlight.current = null;
+
     setModalKind(kind);
     setModalName(place?.name ?? "");
     setModalQuery(place?.name ?? "");
     setModalLocation(place ?? null);
     setModalResults([]);
+    setModalSearching(false);
     setModalError("");
     setModalOpen(true);
   }
 
-  async function searchModal() {
-    setModalSearching(true);
-    setModalError("");
-
-    try {
-      const found = await search(modalQuery);
-      setModalResults(found);
-
-      if (!found.length) {
-        setModalError("No locations found. Try another search.");
-      }
-    } catch (error) {
-      setModalError(
-        error instanceof Error
-          ? error.message
-          : "Location search failed."
-      );
-    } finally {
-      setModalSearching(false);
+  function closePlaceModal() {
+    if (modalSearchTimeout.current) {
+      clearTimeout(modalSearchTimeout.current);
+      modalSearchTimeout.current = null;
     }
+
+    modalSearchController.current?.abort();
+    modalSearchController.current = null;
+    modalSearchInFlight.current = null;
+
+    setModalSearching(false);
+    setModalOpen(false);
   }
+
+  // --------------------------------------------------
+  // SAVE PLACE
+  // --------------------------------------------------
 
   async function savePlace(event: React.FormEvent) {
     event.preventDefault();
@@ -380,7 +742,7 @@ export default function Home() {
       }
 
       await loadPlaces();
-      setModalOpen(false);
+      closePlaceModal();
 
       setStatus({
         message: `${kindTitles[modalKind]} saved.`,
@@ -396,6 +758,10 @@ export default function Home() {
       setModalSaving(false);
     }
   }
+
+  // --------------------------------------------------
+  // REMOVE PLACE
+  // --------------------------------------------------
 
   async function removePlace(id: string) {
     try {
@@ -435,6 +801,10 @@ export default function Home() {
       });
     }
   }
+
+  // --------------------------------------------------
+  // SEND DESTINATION
+  // --------------------------------------------------
 
   async function sendDestination() {
     if (!destination || sending || clearing) return;
@@ -484,6 +854,10 @@ export default function Home() {
     }
   }
 
+  // --------------------------------------------------
+  // CLEAR DESTINATION
+  // --------------------------------------------------
+
   async function clearDestination() {
     if (sending || clearing) return;
 
@@ -532,8 +906,13 @@ export default function Home() {
     }
   }
 
+  // --------------------------------------------------
+  // DERIVED STATE
+  // --------------------------------------------------
+
   const home = places.find((place) => place.kind === "HOME");
   const work = places.find((place) => place.kind === "WORK");
+
   const savedPlaces = places.filter(
     (place) => place.kind === "SAVED"
   );
@@ -570,6 +949,10 @@ export default function Home() {
   const deviceReady = Boolean(
     settings?.hasCommaJwt && settings.dongleId
   );
+
+  // --------------------------------------------------
+  // MAIN UI
+  // --------------------------------------------------
 
   return (
     <main className="mx-auto flex min-h-screen max-w-screen-2xl flex-col px-4 pb-6 sm:px-6 lg:px-8">
@@ -617,9 +1000,36 @@ export default function Home() {
             </p>
           </div>
 
+          {/* MAIN SEARCH FORM */}
+
           <form
             className="mt-6 flex h-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 pl-3 pr-1.5 transition focus-within:border-emerald-300 focus-within:ring-2 focus-within:ring-emerald-100"
-            onSubmit={searchMain}
+            onSubmit={(event) => {
+              event.preventDefault();
+
+              const value = query.trim();
+
+              if (
+                !value ||
+                value.length < 3 ||
+                !settings?.mapboxToken
+              ) {
+                return;
+              }
+
+              // Enter during an active request must not duplicate it.
+              if (mainSearchInFlight.current === value) {
+                return;
+              }
+
+              // Enter bypasses the debounce.
+              if (mainSearchTimeout.current) {
+                clearTimeout(mainSearchTimeout.current);
+                mainSearchTimeout.current = null;
+              }
+
+              void runMainSearch(value);
+            }}
           >
             <FontAwesomeIcon
               icon={faMagnifyingGlass}
@@ -635,15 +1045,42 @@ export default function Home() {
             />
 
             <button
-              className="h-9 shrink-0 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
               type="submit"
               disabled={
-                searching || !query.trim() || !settings?.mapboxToken
+                !query.trim() ||
+                query.trim().length < 3 ||
+                !settings?.mapboxToken
               }
             >
-              {searching ? "…" : "Go"}
+              {searching ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  Searching
+                </>
+              ) : (
+                "Search"
+              )}
             </button>
           </form>
+
+          {/* MAIN SEARCH LOADING INDICATOR */}
+
+          {searching && (
+            <div
+              className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800"
+              role="status"
+              aria-live="polite"
+            >
+              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-emerald-200 border-t-emerald-700" />
+
+              <span>
+                Finding addresses and nearby places...
+              </span>
+            </div>
+          )}
+
+          {/* MAIN SEARCH RESULTS */}
 
           {results.length > 0 && (
             <div className="relative z-10 mt-2 grid overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
@@ -664,6 +1101,8 @@ export default function Home() {
             </div>
           )}
 
+          {/* FREQUENT PLACES */}
+
           <div className="my-6 flex items-center justify-between">
             <span className={sectionLabel}>FREQUENT PLACES</span>
 
@@ -678,6 +1117,8 @@ export default function Home() {
           </div>
 
           <div className="grid gap-2 max-sm:grid-cols-2 max-[400px]:grid-cols-1">
+            {/* HOME */}
+
             <button
               className={`${placeRow} ${
                 home
@@ -706,6 +1147,8 @@ export default function Home() {
               />
             </button>
 
+            {/* WORK */}
+
             <button
               className={`${placeRow} ${
                 work
@@ -733,6 +1176,8 @@ export default function Home() {
                 className="ml-auto h-3.5 w-3.5 shrink-0 pl-2 text-slate-400"
               />
             </button>
+
+            {/* SAVED PLACES */}
 
             {savedPlaces.map((place) => (
               <div
@@ -771,6 +1216,8 @@ export default function Home() {
               </div>
             ))}
           </div>
+
+          {/* DESTINATION ACTIONS */}
 
           <div className="mt-auto flex flex-col">
             {destination && (
@@ -893,6 +1340,8 @@ export default function Home() {
           </div>
         </aside>
 
+        {/* MAP */}
+
         <div className="relative h-[200px] min-h-[200px] w-full shrink-0 overflow-hidden bg-emerald-50 lg:col-span-2 lg:h-auto lg:min-h-[600px]">
           <div
             ref={mapContainer}
@@ -931,19 +1380,22 @@ export default function Home() {
           )}
 
           {loading && (
-            <div className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-2 text-xs text-slate-600">
+            <div className="absolute right-4 top-4 flex items-center gap-2 rounded-full bg-white/90 px-3 py-2 text-xs text-slate-600">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-700" />
               Getting things ready…
             </div>
           )}
         </div>
       </section>
 
+      {/* SAVE PLACE MODAL */}
+
       {modalOpen && (
         <div
           className="fixed inset-0 z-10 grid place-items-center bg-slate-950/80 p-5 backdrop-blur-sm"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
-              setModalOpen(false);
+              closePlaceModal();
             }
           }}
         >
@@ -957,7 +1409,7 @@ export default function Home() {
             <button
               className={`${iconBtn} absolute right-4 top-4 bg-slate-100`}
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={closePlaceModal}
               aria-label="Close dialog"
             >
               <FontAwesomeIcon icon={faXmark} />
@@ -1027,20 +1479,52 @@ export default function Home() {
                   setModalQuery(event.target.value);
                   setModalLocation(null);
                 }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+
+                    const value = modalQuery.trim();
+
+                    if (
+                      value.length < 3 ||
+                      !settings?.mapboxToken ||
+                      modalSearchInFlight.current === value
+                    ) {
+                      return;
+                    }
+
+                    // Enter bypasses the debounce.
+                    if (modalSearchTimeout.current) {
+                      clearTimeout(modalSearchTimeout.current);
+                      modalSearchTimeout.current = null;
+                    }
+
+                    void runModalSearch(value);
+                  }
+                }}
                 placeholder="Search an address or place"
                 required
                 className={`${fieldInput} min-w-0 flex-1`}
               />
-
-              <button
-                className={btnPrimary}
-                type="button"
-                onClick={() => void searchModal()}
-                disabled={modalSearching || !modalQuery.trim()}
-              >
-                {modalSearching ? "…" : "Find"}
-              </button>
             </div>
+
+            {/* MODAL LOADING INDICATOR */}
+
+            {modalSearching && (
+              <div
+                className="mt-2 flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-emerald-200 border-t-emerald-700" />
+
+                <span>
+                  Searching for locations...
+                </span>
+              </div>
+            )}
+
+            {/* SELECTED MODAL LOCATION */}
 
             {modalLocation && (
               <div className="mt-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm leading-relaxed text-emerald-800">
@@ -1055,11 +1539,13 @@ export default function Home() {
               </div>
             )}
 
+            {/* MODAL SEARCH RESULTS */}
+
             {modalResults.length > 0 && (
               <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white">
                 {modalResults.map((result) => (
                   <button
-                    className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-left text-sm leading-snug text-slate-700 last:border-0 hover:bg-slate-50"
+                    className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3 text-left text-sm leading-snug text-slate-700 last:border-0 hover:bg-slate-50 cursor-pointer"
                     key={result.id}
                     type="button"
                     onClick={() => {
@@ -1072,6 +1558,16 @@ export default function Home() {
                         address: result.place_name,
                       };
 
+                      if (modalSearchTimeout.current) {
+                        clearTimeout(modalSearchTimeout.current);
+                        modalSearchTimeout.current = null;
+                      }
+
+                      modalSearchController.current?.abort();
+                      modalSearchController.current = null;
+                      modalSearchInFlight.current = null;
+
+                      setModalSearching(false);
                       setModalLocation(location);
 
                       setModalName(
@@ -1081,8 +1577,14 @@ export default function Home() {
 
                       setModalQuery(result.place_name);
                       setModalResults([]);
+                      setModalError("");
                     }}
                   >
+                    <FontAwesomeIcon
+                      icon={faLocationCrosshairs}
+                      className="h-4 w-4 shrink-0 text-emerald-800"
+                    />
+
                     {result.place_name}
                   </button>
                 ))}
@@ -1095,11 +1597,13 @@ export default function Home() {
               </div>
             )}
 
+            {/* MODAL ACTIONS */}
+
             <div className="mt-6 flex gap-2 sm:justify-end">
               <button
                 className={`${btnSecondary} flex-1 sm:flex-none`}
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={closePlaceModal}
               >
                 Cancel
               </button>
@@ -1108,10 +1612,19 @@ export default function Home() {
                 className={`${btnPrimary} flex-1 sm:flex-none`}
                 type="submit"
                 disabled={
-                  !modalLocation || !modalName.trim() || modalSaving
+                  !modalLocation ||
+                  !modalName.trim() ||
+                  modalSaving
                 }
               >
-                {modalSaving ? "Saving…" : "Save place"}
+                {modalSaving ? (
+                  <>
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                    Saving…
+                  </>
+                ) : (
+                  "Save place"
+                )}
               </button>
             </div>
           </form>
