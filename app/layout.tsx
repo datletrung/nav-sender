@@ -1,8 +1,8 @@
 
-import type { Metadata } from "next";
-import type { Viewport } from "next";
-import { config } from '@fortawesome/fontawesome-svg-core';
-import '@fortawesome/fontawesome-svg-core/styles.css';
+import type { Metadata, Viewport } from "next";
+import PWA from "@/components/header";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
 import "./globals.css";
 
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     title: "Nav Sender",
   },
   icons: {
-    apple: "/apple-icon.png",
+    apple: "/icons/apple-icon.png",
   },
   formatDetection: {
     telephone: false,
@@ -28,6 +28,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
   themeColor: "#173B32",
   viewportFit: "cover",
 };
@@ -39,7 +41,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-stone-50 font-sans text-slate-800 antialiased">{children}</body>
+      <PWA />
+      <body className="min-h-[100dvh] bg-stone-50 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] font-sans text-slate-800 antialiased">
+        {children}
+      </body>
     </html>
   );
 }
