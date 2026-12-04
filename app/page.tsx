@@ -50,6 +50,14 @@ type Settings = {
   hasCommaJwt: boolean;
 };
 
+type NavWaypoint = {
+  latitude: number;
+  longitude: number;
+  via: boolean;
+};
+
+const MAX_ROUTE_WAYPOINTS = 20;
+
 const kindTitles: Record<DestinationKind, string> = {
   HOME: "Home",
   WORK: "Work",
@@ -87,6 +95,77 @@ const placeSub =
   "overflow-hidden text-ellipsis whitespace-nowrap text-xs text-slate-400";
 
 const SEARCH_DEBOUNCE = 1200;
+
+/**
+ * Convert a selected Mapbox route into Nav Alpha waypoints.
+ *
+ * Mapbox coordinates use:
+ *   [longitude, latitude]
+ *
+ * Nav Alpha expects:
+ *   { latitude, longitude, via }
+ *
+ * The first coordinate is the vehicle's starting position.
+ * The final coordinate is the destination, which is sent separately.
+ *
+ * Intermediate coordinates are route-shaping points, so via is true.
+ * We limit the number of points to avoid exceeding the Nav Alpha limit.
+ */
+function buildRouteWaypoints(
+  route: PlannedRoute | null,
+  maxWaypoints = MAX_ROUTE_WAYPOINTS
+): NavWaypoint[] {
+  if (!route || !Array.isArray(route.coordinates)) {
+    return [];
+  }
+
+  const intermediate = route.coordinates
+    .slice(1, -1)
+    .filter(
+      (coordinate) =>
+        Array.isArray(coordinate) &&
+        coordinate.length >= 2 &&
+        Number.isFinite(coordinate[0]) &&
+        Number.isFinite(coordinate[1])
+    );
+
+  if (!intermediate.length || maxWaypoints <= 0) {
+    return [];
+  }
+
+  const count = Math.min(intermediate.length, maxWaypoints);
+
+  // If the route has only one intermediate point, use its midpoint.
+  if (count === 1) {
+    const [longitude, latitude] =
+      intermediate[Math.floor(intermediate.length / 2)];
+
+    return [{ latitude, longitude, via: true }];
+  }
+
+  const waypoints: NavWaypoint[] = [];
+  const usedIndexes = new Set<number>();
+
+  // Spread selected points evenly across the intermediate route geometry.
+  for (let i = 0; i < count; i++) {
+    const index = Math.round(
+      (i * (intermediate.length - 1)) / (count - 1)
+    );
+
+    if (usedIndexes.has(index)) continue;
+    usedIndexes.add(index);
+
+    const [longitude, latitude] = intermediate[index];
+
+    waypoints.push({
+      latitude,
+      longitude,
+      via: true,
+    });
+  }
+
+  return waypoints;
+}
 
 export default function Home() {
   const [destination, setDestination] = useState<Location | null>(null);
@@ -741,15 +820,29 @@ export default function Home() {
     setStatus(null);
 
     try {
+      // Convert the selected Mapbox route into Nav Alpha waypoints.
+      const waypoints = buildRouteWaypoints(selectedRoute);
+
+      const requestBody = {
+        latitude: destination.latitude,
+        longitude: destination.longitude,
+        ...(waypoints.length > 0 ? { waypoints } : {}),
+      };
+
+      console.log("Sending navigation destination:", {
+        latitude: requestBody.latitude,
+        longitude: requestBody.longitude,
+        selectedRouteId: selectedRoute?.id ?? null,
+        waypointCount: waypoints.length,
+        waypoints,
+      });
+
       const response = await fetch("/api/send-destination", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          latitude: destination.latitude,
-          longitude: destination.longitude,
-        }),
+        body: JSON.stringify(requestBody),
       });
 
       const data = await response.json();
@@ -831,6 +924,13 @@ export default function Home() {
     } finally {
       setClearing(false);
     }
+  }
+
+  async function clearSearch() {
+    setDestination(null);
+    setQuery("");
+    setResults([]);
+    setSelectedRoute(null);
   }
 
   // --------------------------------------------------
@@ -970,6 +1070,17 @@ export default function Home() {
               aria-label="Search a place or address"
               className="min-w-0 flex-1 border-0 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400"
             />
+
+            {query && (
+              <button
+                className={`${iconBtn} hover:bg-red-50 hover:text-red-700`}
+                type="button"
+                onClick={() => clearSearch()}
+                aria-label={`Clear Search`}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            )}
 
             <button
               className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1181,7 +1292,11 @@ export default function Home() {
 
                 <h2 className="mt-3 line-clamp-2 text-base font-semibold leading-snug text-slate-800 flex justify-between">
                   <span>{destination.name}</span>
-                  {selectedRoute && <span>{(selectedRoute.distance / 1000).toFixed(1)} km</span>}
+                  {selectedRoute && (
+                    <span>
+                      {(selectedRoute.distance / 1000).toFixed(1)} km
+                    </span>
+                  )}
                 </h2>
 
                 {showAddress(
@@ -1200,6 +1315,13 @@ export default function Home() {
                   {destination.latitude.toFixed(5)},{" "}
                   {destination.longitude.toFixed(5)}
                 </p>
+
+                {selectedRoute && (
+                  <p className="mb-3 text-xs text-slate-500">
+                    Selected route ·{" "}
+                    {buildRouteWaypoints(selectedRoute).length} route points
+                  </p>
+                )}
 
                 <button
                   className={`${btnPrimary} w-full justify-between`}
@@ -1271,7 +1393,6 @@ export default function Home() {
         {/* MAP WORKSPACE */}
 
         <div className="relative h-[420px] min-h-[420px] w-full shrink-0 overflow-hidden bg-emerald-50 lg:col-span-2 lg:h-auto lg:min-h-[600px]">
-
           {settings?.mapboxToken ? (
             <NavigationMap
               token={settings.mapboxToken}
@@ -1281,7 +1402,6 @@ export default function Home() {
             />
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-slate-50 via-emerald-50 to-emerald-100 px-6 text-center text-slate-500">
-
               <div className="grid h-14 w-14 place-items-center rounded-2xl border border-emerald-100 bg-white text-xl text-emerald-800 shadow-lg">
                 <FontAwesomeIcon icon={faLocationCrosshairs} />
               </div>
@@ -1301,7 +1421,6 @@ export default function Home() {
                   className="h-3.5 w-3.5"
                 />
               </Link>
-
             </div>
           )}
 
@@ -1311,7 +1430,6 @@ export default function Home() {
               Getting things ready…
             </div>
           )}
-
         </div>
       </section>
 
