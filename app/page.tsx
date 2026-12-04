@@ -7,6 +7,8 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import { Brand } from "@/components/brand";
 import { InstallAppButton } from "@/components/install-app";
 import { AccountControls } from "@/components/account-controls";
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faGear } from '@fortawesome/free-solid-svg-icons';
 
 type DestinationKind = "HOME" | "WORK" | "SAVED";
 type Place = {
@@ -47,6 +49,7 @@ export default function Home() {
   const [searching, setSearching] = useState(false);
   const [destination, setDestination] = useState<Location | null>(null);
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [status, setStatus] = useState<{ message: string; success: boolean } | null>(null);
 
   const [modalKind, setModalKind] = useState<DestinationKind>("SAVED");
@@ -269,7 +272,7 @@ export default function Home() {
   }
 
   async function sendDestination() {
-    if (!destination || sending) return;
+    if (!destination || sending || clearing) return;
     setSending(true);
     setStatus(null);
     try {
@@ -300,6 +303,36 @@ export default function Home() {
     }
   }
 
+  async function clearDestination() {
+    if (sending || clearing) return;
+    setClearing(true);
+    setStatus(null);
+    try {
+      const response = await fetch("/api/send-destination", { method: "DELETE" });
+      const data = await response.json();
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Could not clear the destination.");
+      }
+      setDestination(null);
+      setQuery("");
+      setResults([]);
+      marker.current?.remove();
+      marker.current = null;
+      setStatus({ message: "Destination cleared from your comma.", success: true });
+    } catch (error) {
+      setStatus({
+        message: error instanceof Error ? error.message : "Could not clear the destination.",
+        success: false,
+      });
+    } finally {
+      setClearing(false);
+    }
+  }
+
   const home = places.find((place) => place.kind === "HOME");
   const work = places.find((place) => place.kind === "WORK");
   const savedPlaces = places.filter((place) => place.kind === "SAVED");
@@ -316,10 +349,7 @@ export default function Home() {
             {settings?.hasCommaJwt && settings.dongleId ? "Device ready" : "Setup needed"}
           </span>
           <Link className="settings-link" href="/settings" aria-label="Settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" />
-              <path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 0 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z" />
-            </svg>
+            <FontAwesomeIcon icon={faGear} className="w-2 h-2 text-gray-500"/>
           </Link>
         </div>
       </header>
@@ -411,41 +441,49 @@ export default function Home() {
             ))}
           </div>
 
-          {destination && (
-            <div className="selected-card">
-              <div className="selected-head">
-                <span className="selected-icon">↗</span>
-                <span>SELECTED DESTINATION</span>
-                <button type="button" onClick={() => openPlaceModal("SAVED", destination)} aria-label="Save destination">
-                  ☆
+          <div className="sidebar-bottom">
+            {destination && (
+              <div className="selected-card">
+                <div className="selected-head">
+                  <span className="selected-icon">↗</span>
+                  <span>SELECTED DESTINATION</span>
+                  <button type="button" onClick={() => openPlaceModal("SAVED", destination)} aria-label="Save destination">
+                    ☆
+                  </button>
+                </div>
+                <h2>{destination.name}</h2>
+                <p>{destination.latitude.toFixed(5)}, {destination.longitude.toFixed(5)}</p>
+                <button className="send-button" type="button" onClick={sendDestination} disabled={sending || clearing}>
+                  <span>{sending ? "Sending destination…" : "Send to car"}</span>
+                  <span aria-hidden="true">→</span>
                 </button>
               </div>
-              <h2>{destination.name}</h2>
-              <p>{destination.latitude.toFixed(5)}, {destination.longitude.toFixed(5)}</p>
-              <button className="send-button" type="button" onClick={sendDestination} disabled={sending}>
-                <span>{sending ? "Sending destination…" : "Send to car"}</span>
-                <span aria-hidden="true">→</span>
+            )}
+
+            {settings?.hasCommaJwt && settings.dongleId && (
+              <button className="clear-button" type="button" onClick={clearDestination} disabled={sending || clearing}>
+                {clearing ? "Clearing destination…" : "Clear destination on car"}
               </button>
-            </div>
-          )}
+            )}
 
-          {status && (
-            <div className={`status-message ${status.success ? "status-success" : "status-error"}`} role="status">
-              {status.message}
-            </div>
-          )}
+            {status && (
+              <div className={`status-message ${status.success ? "status-success" : "status-error"}`} role="status">
+                {status.message}
+              </div>
+            )}
 
-          {!loading && !settings?.mapboxToken && (
-            <div className="setup-note">
-              <strong>One quick setup</strong>
-              <span>Add your Mapbox key to search and load the map.</span>
-              <Link href="/settings">Open settings →</Link>
-            </div>
-          )}
+            {!loading && !settings?.mapboxToken && (
+              <div className="setup-note">
+                <strong>One quick setup</strong>
+                <span>Add your Mapbox key to search and load the map.</span>
+                <Link href="/settings">Open settings →</Link>
+              </div>
+            )}
 
-          <div className="sidebar-footer">
-            <span className="footer-dot" />
-            <span>Private navigation, made simple.</span>
+            <div className="sidebar-footer">
+              <span className="footer-dot" />
+              <span>Private navigation, made simple.</span>
+            </div>
           </div>
         </aside>
 

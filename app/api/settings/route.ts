@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppSettings } from "@/lib/app-settings";
 import { getCurrentSession } from "@/lib/auth-session";
+import { sendAthenaCommand } from "@/lib/comma-athena";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -64,12 +65,39 @@ export async function PATCH(request: NextRequest) {
     }
 
     const existing = await getAppSettings(session.user.id);
+    const updatedDongleId = dongleId || existing.dongleId;
+    const updatedCommaJwt = commaJwt || existing.commaJwt;
+    if (mapboxToken && mapboxToken !== existing.mapboxToken) {
+      if (!updatedDongleId || !updatedCommaJwt) {
+        return NextResponse.json(
+          {
+            error:
+              "Add your Comma JWT and dongle ID before updating the Mapbox token on your device.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const command = await sendAthenaCommand({
+        dongleId: updatedDongleId,
+        jwt: updatedCommaJwt,
+        method: "setMapboxToken",
+        params: { token: mapboxToken },
+      });
+      if (!command.success) {
+        return NextResponse.json(
+          { error: `Could not update the Mapbox token on your device: ${command.error}` },
+          { status: 502 }
+        );
+      }
+    }
+
     const settings = await prisma.appSettings.update({
       where: { userId: session.user.id },
       data: {
-        dongleId: dongleId || existing.dongleId,
+        dongleId: updatedDongleId,
         mapboxToken: mapboxToken || existing.mapboxToken,
-        commaJwt: commaJwt || existing.commaJwt,
+        commaJwt: updatedCommaJwt,
       },
     });
 

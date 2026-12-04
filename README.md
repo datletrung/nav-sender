@@ -42,7 +42,9 @@ npm run start
 ```
 
 The Comma JWT is only used on the server and is never returned by the settings
-API. Keep `.env` and `.env.local` private; both are ignored by git.
+API. The Mapbox public token is used by the browser-side map and place search;
+when you change it in Settings, the server also sends it to your configured
+Comma device. Keep `.env` and `.env.local` private; both are ignored by git.
 
 ## Learn More
 

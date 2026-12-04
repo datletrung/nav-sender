@@ -1,4 +1,16 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #1d2729;
+  --color-muted: #829092;
+  --color-line: #e8eeeb;
+  --color-green: #2f7864;
+  --color-green-dark: #235d4c;
+  --color-mint: #eaf4ef;
+  --color-paper: #f5f8f6;
+  --font-dm: "DM Sans", Arial, sans-serif;
+  --font-manrope: "Manrope", sans-serif;
+}
 
 * {
   box-sizing: border-box;
@@ -391,6 +403,12 @@ a {
   gap: 6px;
 }
 
+.sidebar-bottom {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+}
+
 .quick-place {
   display: flex;
   align-items: center;
@@ -504,7 +522,7 @@ a {
 }
 
 .selected-card {
-  margin-top: auto;
+  margin-top: 20px;
   padding: 16px;
   border: 1px solid #dfece4;
   border-radius: 14px;
@@ -590,6 +608,29 @@ a {
   font-size: 17px;
 }
 
+.clear-button {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 14px;
+  border: 1px solid #dfe8e1;
+  border-radius: 9px;
+  color: #60766a;
+  background: white;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.clear-button:hover:not(:disabled) {
+  border-color: #b7c9bc;
+  background: #f7faf7;
+}
+
+.clear-button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
 .status-message {
   margin-top: 12px;
   padding: 10px 12px;
@@ -611,7 +652,7 @@ a {
 .setup-note {
   display: grid;
   gap: 5px;
-  margin-top: auto;
+  margin-top: 20px;
   padding: 14px;
   border: 1px solid #f0e6cf;
   border-radius: 11px;
@@ -1406,6 +1447,10 @@ a {
   .selected-card,
   .setup-note {
     margin-top: 20px;
+  }
+
+  .sidebar-bottom {
+    margin-top: 0;
   }
 
   .sidebar-footer {

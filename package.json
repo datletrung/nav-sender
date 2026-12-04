@@ -14,6 +14,10 @@
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "^1.7.29",
+    "@fortawesome/free-brands-svg-icons": "^7.3.1",
+    "@fortawesome/free-regular-svg-icons": "^7.3.1",
+    "@fortawesome/free-solid-svg-icons": "^7.3.1",
+    "@fortawesome/react-fontawesome": "^3.5.0",
     "@prisma/client": "^6.19.3",
     "better-auth": "^1.7.29",
     "mapbox-gl": "^3.36.1",
@@ -23,6 +27,7 @@
   },
   "devDependencies": {
     "@ducanh2912/next-pwa": "^10.2.9",
+    "@tailwindcss/postcss": "^4.3.3",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",

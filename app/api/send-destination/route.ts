@@ -2,8 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppSettings } from "@/lib/app-settings";
 import { getCurrentSession } from "@/lib/auth-session";
-
-const ATHENA_URL = "https://athena.comma.ai";
+import { sendAthenaCommand } from "@/lib/comma-athena";
 
 export async function POST(request: NextRequest) {
   try {
@@ -67,80 +66,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rpcRequest = {
-      jsonrpc: "2.0",
-      id: 0,
+    const command = await sendAthenaCommand({
+      dongleId,
+      jwt,
       method: "setNavDestination",
       params: {
         latitude,
         longitude,
       },
-    };
-
-    const response = await fetch(`${ATHENA_URL}/${dongleId}`, {
-      method: "POST",
-      headers: {
-        Authorization: `JWT ${jwt}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(rpcRequest),
-      cache: "no-store",
-      signal: AbortSignal.timeout(20000),
     });
 
-    const responseText = await response.text();
-
-    if (!response.ok) {
+    if (!command.success) {
       return NextResponse.json(
-        {
-          success: false,
-          error: `Athena HTTP ${response.status}: ${responseText.slice(0, 300)}`,
-        },
-        { status: 502 }
-      );
-    }
-
-    let rpcResponse: {
-      error?: { message?: string; code?: number };
-      result?: unknown;
-    };
-
-    try {
-      rpcResponse = JSON.parse(responseText) as typeof rpcResponse;
-    } catch {
-      return NextResponse.json(
-        { success: false, error: "Invalid JSON response from Athena." },
-        { status: 502 }
-      );
-    }
-
-    if (rpcResponse.error) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: rpcResponse.error.message || "Athena RPC failed.",
-          code: rpcResponse.error.code,
-        },
-        { status: 502 }
-      );
-    }
-
-    const result = rpcResponse.result;
-
-    if (
-      result &&
-      typeof result === "object" &&
-      "success" in result &&
-      result.success === 0
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "error" in result && typeof result.error === "string"
-              ? result.error
-              : "Device rejected the destination.",
-        },
+        { success: false, error: command.error },
         { status: 502 }
       );
     }
@@ -149,7 +87,7 @@ export async function POST(request: NextRequest) {
       success: true,
       message: "Destination sent successfully.",
       destination: { latitude, longitude },
-      result,
+      result: command.result,
     });
   } catch (error) {
     console.error("Destination delivery failed:", error);
@@ -161,6 +99,58 @@ export async function POST(request: NextRequest) {
           error instanceof Error
             ? error.message
             : "Unknown server error.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE() {
+  try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json(
+        { success: false, error: "Sign in to continue." },
+        { status: 401 }
+      );
+    }
+
+    const settings = await getAppSettings(session.user.id);
+    if (!settings.commaJwt || !settings.dongleId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Add your Comma JWT and dongle ID in Settings first.",
+        },
+        { status: 500 }
+      );
+    }
+
+    const command = await sendAthenaCommand({
+      dongleId: settings.dongleId,
+      jwt: settings.commaJwt,
+      method: "clearNavDestination",
+    });
+    if (!command.success) {
+      return NextResponse.json(
+        { success: false, error: command.error },
+        { status: 502 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Destination cleared.",
+      result: command.result,
+    });
+  } catch (error) {
+    console.error("Destination clear failed:", error);
+
+    return NextResponse.json(
+      {
+        success: false,
+        error:
+          error instanceof Error ? error.message : "Unknown server error.",
       },
       { status: 500 }
     );
