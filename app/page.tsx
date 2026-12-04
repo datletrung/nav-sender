@@ -3,11 +3,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import mapboxgl from "mapbox-gl";
-import "mapbox-gl/dist/mapbox-gl.css";
 import { Brand } from "@/components/brand";
 import { InstallAppButton } from "@/components/install-app";
 import { AccountControls } from "@/components/account-controls";
+import {
+  NavigationMap,
+  type PlannedRoute,
+} from "@/components/navigation-map";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArrowRight,
@@ -87,9 +89,8 @@ const placeSub =
 const SEARCH_DEBOUNCE = 1200;
 
 export default function Home() {
-  const mapContainer = useRef<HTMLDivElement>(null);
-  const map = useRef<mapboxgl.Map | null>(null);
-  const marker = useRef<mapboxgl.Marker | null>(null);
+  const [destination, setDestination] = useState<Location | null>(null);
+  const [selectedRoute, setSelectedRoute] = useState<PlannedRoute | null>(null);
 
   const skipNextMainSearch = useRef(false);
 
@@ -110,8 +111,6 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
-
-  const [destination, setDestination] = useState<Location | null>(null);
 
   const [sending, setSending] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -219,51 +218,6 @@ export default function Home() {
   }, []);
 
   // --------------------------------------------------
-  // MAP INITIALIZATION
-  // --------------------------------------------------
-
-  useEffect(() => {
-    if (!mapContainer.current || map.current || !settings?.mapboxToken) {
-      return;
-    }
-
-    mapboxgl.accessToken = settings.mapboxToken;
-
-    const instance = new mapboxgl.Map({
-      container: mapContainer.current,
-      style: "mapbox://styles/mapbox/streets-v12",
-      center: [-63.1311, 46.2382],
-      zoom: 11,
-      attributionControl: true,
-    });
-
-    instance.addControl(
-      new mapboxgl.NavigationControl(),
-      "top-right"
-    );
-
-    map.current = instance;
-
-    instance.once("load", () => {
-      instance.resize();
-    });
-
-    const resizeObserver = new ResizeObserver(() => {
-      instance.resize();
-    });
-
-    resizeObserver.observe(mapContainer.current);
-
-    return () => {
-      resizeObserver.disconnect();
-      marker.current?.remove();
-      instance.remove();
-      map.current = null;
-      marker.current = null;
-    };
-  }, [settings?.mapboxToken]);
-
-  // --------------------------------------------------
   // USER LOCATION
   // --------------------------------------------------
 
@@ -287,16 +241,6 @@ export default function Home() {
       }
     );
   }, []);
-
-  useEffect(() => {
-    if (!userLocation || !map.current || destination) return;
-
-    map.current.flyTo({
-      center: [userLocation.longitude, userLocation.latitude],
-      zoom: 13,
-      essential: true,
-    });
-  }, [userLocation, destination]);
 
   // --------------------------------------------------
   // MAPBOX SEARCH FUNCTION
@@ -618,7 +562,6 @@ export default function Home() {
   // --------------------------------------------------
 
   function chooseLocation(location: Location) {
-    // Cancel pending main searches.
     if (mainSearchTimeout.current) {
       clearTimeout(mainSearchTimeout.current);
       mainSearchTimeout.current = null;
@@ -632,26 +575,11 @@ export default function Home() {
     setResults([]);
 
     setDestination(location);
+    setSelectedRoute(null);
 
     skipNextMainSearch.current = true;
     setQuery(location.name);
     setStatus(null);
-
-    if (!map.current) return;
-
-    map.current.flyTo({
-      center: [location.longitude, location.latitude],
-      zoom: 15,
-      essential: true,
-    });
-
-    marker.current?.remove();
-
-    marker.current = new mapboxgl.Marker({
-      color: "#e25b42",
-    })
-      .setLngLat([location.longitude, location.latitude])
-      .addTo(map.current);
   }
 
   function chooseResult(result: SearchResult) {
@@ -886,8 +814,7 @@ export default function Home() {
       setQuery("");
       setResults([]);
 
-      marker.current?.remove();
-      marker.current = null;
+      setSelectedRoute(null);
 
       setStatus({
         message: "Destination cleared from your comma.",
@@ -1252,8 +1179,9 @@ export default function Home() {
                   )}
                 </div>
 
-                <h2 className="mt-3 line-clamp-2 text-base font-semibold leading-snug text-slate-800">
-                  {destination.name}
+                <h2 className="mt-3 line-clamp-2 text-base font-semibold leading-snug text-slate-800 flex justify-between">
+                  <span>{destination.name}</span>
+                  {selectedRoute && <span>{(selectedRoute.distance / 1000).toFixed(1)} km</span>}
                 </h2>
 
                 {showAddress(
@@ -1340,16 +1268,20 @@ export default function Home() {
           </div>
         </aside>
 
-        {/* MAP */}
+        {/* MAP WORKSPACE */}
 
-        <div className="relative h-[200px] min-h-[200px] w-full shrink-0 overflow-hidden bg-emerald-50 lg:col-span-2 lg:h-auto lg:min-h-[600px]">
-          <div
-            ref={mapContainer}
-            className="absolute inset-0 h-full w-full"
-          />
+        <div className="relative h-[420px] min-h-[420px] w-full shrink-0 overflow-hidden bg-emerald-50 lg:col-span-2 lg:h-auto lg:min-h-[600px]">
 
-          {!settings?.mapboxToken && (
+          {settings?.mapboxToken ? (
+            <NavigationMap
+              token={settings.mapboxToken}
+              destination={destination}
+              userLocation={userLocation}
+              onRouteSelect={setSelectedRoute}
+            />
+          ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-slate-50 via-emerald-50 to-emerald-100 px-6 text-center text-slate-500">
+
               <div className="grid h-14 w-14 place-items-center rounded-2xl border border-emerald-100 bg-white text-xl text-emerald-800 shadow-lg">
                 <FontAwesomeIcon icon={faLocationCrosshairs} />
               </div>
@@ -1369,22 +1301,17 @@ export default function Home() {
                   className="h-3.5 w-3.5"
                 />
               </Link>
-            </div>
-          )}
 
-          {settings?.mapboxToken && (
-            <div className="absolute left-4 top-4 flex items-center gap-2 rounded-lg border border-slate-200 bg-white/90 px-3 py-2 text-xs font-semibold tracking-wider text-slate-600 shadow-md">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              MAP VIEW
             </div>
           )}
 
           {loading && (
-            <div className="absolute right-4 top-4 flex items-center gap-2 rounded-full bg-white/90 px-3 py-2 text-xs text-slate-600">
+            <div className="absolute right-4 top-4 z-20 flex items-center gap-2 rounded-full bg-white/90 px-3 py-2 text-xs text-slate-600">
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-700" />
               Getting things ready…
             </div>
           )}
+
         </div>
       </section>
 
