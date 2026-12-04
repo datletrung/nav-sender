@@ -1,12 +1,19 @@
-import { DestinationKind } from "@prisma/client";
+import { DestinationKind } from "@/generated/prisma";
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentSession } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 
 const allowedKinds = new Set<string>(Object.values(DestinationKind));
 
 export async function GET() {
   try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+    }
+
     const destinations = await prisma.savedDestination.findMany({
+      where: { userId: session.user.id },
       orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
     });
 
@@ -22,6 +29,11 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+    }
+
     let body: unknown;
     try {
       body = await request.json();
@@ -71,11 +83,18 @@ export async function POST(request: NextRequest) {
         : destinationKind === DestinationKind.WORK
           ? "work"
           : null;
-    const data = { name, kind: destinationKind, slot, latitude, longitude };
+    const data = {
+      userId: session.user.id,
+      name,
+      kind: destinationKind,
+      slot,
+      latitude,
+      longitude,
+    };
 
     const destination = slot
       ? await prisma.savedDestination.upsert({
-          where: { slot },
+          where: { userId_slot: { userId: session.user.id, slot } },
           create: data,
           update: { name, latitude, longitude },
         })
@@ -92,6 +111,11 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const session = await getCurrentSession();
+  if (!session) {
+    return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+  }
+
   const id = request.nextUrl.searchParams.get("id");
   if (!id) {
     return NextResponse.json(
@@ -101,7 +125,9 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
-    const result = await prisma.savedDestination.deleteMany({ where: { id } });
+    const result = await prisma.savedDestination.deleteMany({
+      where: { id, userId: session.user.id },
+    });
     if (result.count === 0) {
       return NextResponse.json(
         { error: "Destination was not found." },

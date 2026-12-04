@@ -6,7 +6,9 @@ home, work, and other frequent places saved.
 ## Setup
 
 1. Install dependencies with `npm install`.
-2. Set `DATABASE_URL` in `.env` to your PostgreSQL connection string.
+2. Set `DATABASE_URL` in `.env` to your PostgreSQL connection string and set
+   `BETTER_AUTH_SECRET` to a private, random secret (at least 32 characters).
+   Set `BETTER_AUTH_URL` to your public HTTPS origin in production.
 3. Generate the Prisma client and create the database tables:
 
    ```bash
@@ -15,33 +17,32 @@ home, work, and other frequent places saved.
    ```
 
 4. Start the app with `npm run dev`, then open `http://localhost:3000`.
-5. Add your dongle ID, Mapbox public token, and Comma JWT on the Settings page.
+5. Create an account, then add your dongle ID, Mapbox public token, and Comma
+   JWT on the Settings page.
 
-If `COMMA_DONGLE_ID`, `NEXT_PUBLIC_MAPBOX_TOKEN`, or `COMMA_JWT` are set in
-`.env.local` before the first database setup, they are copied into the initial
-settings row. Values can be updated later in Settings. The JWT is only used on
-the server and is never returned by the settings API. Keep `.env` and
-`.env.local` private; both are ignored by git.
+## Accounts and privacy
 
-## Getting Started
+Each account has separate device settings and saved places. The API checks the
+signed-in session and scopes all reads, edits, sends, and deletes to that
+account. The PWA never caches API responses.
 
-First, run the development server:
+## Install on your phone
+
+Deploy over HTTPS (or use `localhost` while developing), open Nav Sender in a
+supported browser, then choose **Install app**. On iPhone or iPad, open the site
+in Safari, tap **Share**, then **Add to Home Screen**. The app shell is cached
+for repeat visits; searching and sending destinations still require a network
+connection.
+
+Production builds use Webpack so `next-pwa` can generate the service worker:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run build
+npm run start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The Comma JWT is only used on the server and is never returned by the settings
+API. Keep `.env` and `.env.local` private; both are ignored by git.
 
 ## Learn More
 

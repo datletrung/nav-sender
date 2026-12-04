@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { Brand } from "@/components/brand";
+import { InstallAppButton } from "@/components/install-app";
+import { AccountControls } from "@/components/account-controls";
 
 type DestinationKind = "HOME" | "WORK" | "SAVED";
 type Place = {
@@ -60,6 +62,10 @@ export default function Home() {
   const loadPlaces = useCallback(async () => {
     const response = await fetch("/api/destinations", { cache: "no-store" });
     const data = await response.json();
+    if (response.status === 401) {
+      window.location.replace("/login");
+      throw new Error("Your session has expired. Sign in again.");
+    }
     if (!response.ok) throw new Error(data.error || "Could not load saved places.");
     setPlaces(data);
   }, []);
@@ -76,6 +82,10 @@ export default function Home() {
         const settingsData = await settingsResponse.json();
         const placesData = await placesResponse.json();
 
+        if (settingsResponse.status === 401 || placesResponse.status === 401) {
+          window.location.replace("/login");
+          return;
+        }
         if (!settingsResponse.ok) {
           throw new Error(settingsData.error || "Could not load app settings.");
         }
@@ -221,6 +231,10 @@ export default function Home() {
         }),
       });
       const data = await response.json();
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "Could not save this place.");
 
       await loadPlaces();
@@ -239,6 +253,10 @@ export default function Home() {
         method: "DELETE",
       });
       const data = await response.json();
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "Could not remove this place.");
       setPlaces((current) => current.filter((place) => place.id !== id));
       setStatus({ message: "Saved place removed.", success: true });
@@ -264,6 +282,10 @@ export default function Home() {
         }),
       });
       const data = await response.json();
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
       if (!response.ok || !data.success) {
         throw new Error(data.error || "Could not send this destination.");
       }
@@ -287,6 +309,8 @@ export default function Home() {
       <header className="topbar">
         <Brand />
         <div className="topbar-right">
+          <InstallAppButton />
+          <AccountControls />
           <span className="device-pill">
             <span className={`device-indicator ${settings?.hasCommaJwt && settings.dongleId ? "is-ready" : ""}`} />
             {settings?.hasCommaJwt && settings.dongleId ? "Device ready" : "Setup needed"}

@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/generated/prisma/
 /.pnp
 .pnp.*
 .yarn/*
@@ -16,6 +17,9 @@
 # next.js
 /.next/
 /out/
+/public/sw.js
+/public/workbox-*.js
+/public/fallback-*.js
 
 # production
 /build

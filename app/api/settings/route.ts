@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppSettings } from "@/lib/app-settings";
+import { getCurrentSession } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   try {
-    const settings = await getAppSettings();
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+    }
+
+    const settings = await getAppSettings(session.user.id);
 
     return NextResponse.json({
       dongleId: settings.dongleId,
@@ -22,6 +28,11 @@ export async function GET() {
 
 export async function PATCH(request: NextRequest) {
   try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
+    }
+
     let body: unknown;
     try {
       body = await request.json();
@@ -52,9 +63,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const existing = await getAppSettings();
+    const existing = await getAppSettings(session.user.id);
     const settings = await prisma.appSettings.update({
-      where: { id: "default" },
+      where: { userId: session.user.id },
       data: {
         dongleId: dongleId || existing.dongleId,
         mapboxToken: mapboxToken || existing.mapboxToken,

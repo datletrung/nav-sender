@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Brand } from "@/components/brand";
+import { InstallAppButton } from "@/components/install-app";
+import { AccountControls } from "@/components/account-controls";
 
 type Settings = {
   dongleId: string;
@@ -24,6 +26,10 @@ export default function SettingsPage() {
     fetch("/api/settings", { cache: "no-store" })
       .then(async (response) => {
         const data = await response.json();
+        if (response.status === 401) {
+          window.location.replace("/login");
+          return;
+        }
         if (!response.ok) throw new Error(data.error || "Could not load settings.");
         if (!active) return;
         setSettings(data);
@@ -57,6 +63,10 @@ export default function SettingsPage() {
         body: JSON.stringify({ dongleId, mapboxToken, commaJwt }),
       });
       const data = await response.json();
+      if (response.status === 401) {
+        window.location.replace("/login");
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "Could not save settings.");
       setSettings(data);
       setDongleId(data.dongleId);
@@ -77,7 +87,11 @@ export default function SettingsPage() {
     <main className="settings-page">
       <header className="topbar settings-topbar">
         <Brand />
-        <Link className="back-link" href="/">← Back to map</Link>
+        <div className="topbar-right">
+          <InstallAppButton />
+          <AccountControls />
+          <Link className="back-link" href="/">← Back to map</Link>
+        </div>
       </header>
 
       <section className="settings-content">

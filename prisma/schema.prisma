@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  output   = "../generated/prisma"
 }
 
 datasource db {
@@ -13,23 +14,86 @@ enum DestinationKind {
   SAVED
 }
 
-model AppSettings {
-  id         String   @id @default("default")
-  dongleId   String   @default("")
-  mapboxToken String   @default("")
-  commaJwt   String   @default("")
+model User {
+  id                String             @id
+  name              String
+  email             String             @unique
+  emailVerified     Boolean            @default(false)
+  image             String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  sessions          Session[]
+  accounts          Account[]
+  appSettings       AppSettings?
+  savedDestinations SavedDestination[]
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model AppSettings {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dongleId    String   @default("")
+  mapboxToken String   @default("")
+  commaJwt    String   @default("")
+  updatedAt   DateTime @updatedAt
 }
 
 model SavedDestination {
   id        String          @id @default(cuid())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   name      String
   kind      DestinationKind
-  slot      String?         @unique
+  slot      String?
   latitude  Float
   longitude Float
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 
-  @@index([kind, createdAt])
+  @@unique([userId, slot])
+  @@index([userId, kind, createdAt])
 }

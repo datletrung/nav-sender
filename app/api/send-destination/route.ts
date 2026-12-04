@@ -1,12 +1,21 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getAppSettings } from "@/lib/app-settings";
+import { getCurrentSession } from "@/lib/auth-session";
 
 const ATHENA_URL = "https://athena.comma.ai";
 
 export async function POST(request: NextRequest) {
   try {
-    const settings = await getAppSettings();
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json(
+        { success: false, error: "Sign in to continue." },
+        { status: 401 }
+      );
+    }
+
+    const settings = await getAppSettings(session.user.id);
     const jwt = settings.commaJwt;
     const dongleId = settings.dongleId;
 

@@ -3,21 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "prisma generate",
     "dev": "next dev",
-    "build": "next build",
+    "prebuild": "prisma generate",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev"
   },
   "dependencies": {
+    "@better-auth/prisma-adapter": "^1.7.29",
     "@prisma/client": "^6.19.3",
+    "better-auth": "^1.7.29",
     "mapbox-gl": "^3.36.1",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@ducanh2912/next-pwa": "^10.2.9",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
@@ -26,7 +31,8 @@
     "eslint-config-next": "16.5.0",
     "prisma": "^6.19.3",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "webpack": "^5.113.0"
   },
   "allowScripts": {
     "@prisma/client@6.19.3": true,
