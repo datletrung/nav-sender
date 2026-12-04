@@ -1316,13 +1316,6 @@ export default function Home() {
                   {destination.longitude.toFixed(5)}
                 </p>
 
-                {selectedRoute && (
-                  <p className="mb-3 text-xs text-slate-500">
-                    Selected route ·{" "}
-                    {buildRouteWaypoints(selectedRoute).length} route points
-                  </p>
-                )}
-
                 <button
                   className={`${btnPrimary} w-full justify-between`}
                   type="button"
