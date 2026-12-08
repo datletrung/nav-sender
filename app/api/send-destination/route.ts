@@ -160,17 +160,6 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    console.log({
-      dongleId,
-      jwt,
-      method: hasWaypoints ? "setNavRoute" : "setNavDestination",
-      params: {
-        latitude,
-        longitude,
-        ...(hasWaypoints ? { waypoints } : {}),
-      },
-    })
-
     if (!command.success) {
       return NextResponse.json(
         { success: false, error: command.error },

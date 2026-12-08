@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppSettings } from "@/lib/app-settings";
 import { getCurrentSession } from "@/lib/auth-session";
-import { sendAthenaCommand } from "@/lib/comma-athena";
+import { setMapboxToken } from "@/lib/comma-athena";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -67,6 +67,7 @@ export async function PATCH(request: NextRequest) {
     const existing = await getAppSettings(session.user.id);
     const updatedDongleId = dongleId || existing.dongleId;
     const updatedCommaJwt = commaJwt || existing.commaJwt;
+    
     if (mapboxToken && mapboxToken !== existing.mapboxToken) {
       if (!updatedDongleId || !updatedCommaJwt) {
         return NextResponse.json(
@@ -78,11 +79,10 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
-      const command = await sendAthenaCommand({
+      const command = await setMapboxToken({
         dongleId: updatedDongleId,
         jwt: updatedCommaJwt,
-        method: "setMapboxToken",
-        params: { token: mapboxToken },
+        token: mapboxToken,
       });
       if (!command.success) {
         return NextResponse.json(

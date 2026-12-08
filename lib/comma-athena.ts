@@ -9,6 +9,25 @@ type AthenaCommandResult =
   | { success: true; result: unknown }
   | { success: false; error: string };
 
+type MapboxTokenOptions = {
+  dongleId: string;
+  jwt: string;
+  token: string;
+};
+
+export async function setMapboxToken({
+  dongleId,
+  jwt,
+  token,
+}: MapboxTokenOptions): Promise<AthenaCommandResult> {
+  return sendAthenaCommand({
+    dongleId,
+    jwt,
+    method: "setMapboxToken",
+    params: { token },
+  });
+}
+
 export async function sendAthenaCommand({
   dongleId,
   jwt,
@@ -39,12 +58,9 @@ export async function sendAthenaCommand({
     };
   }
 
-  let rpcResponse: {
-    error?: { message?: string; code?: number };
-    result?: unknown;
-  };
+  let rpcResponse: unknown;
   try {
-    rpcResponse = JSON.parse(responseText) as typeof rpcResponse;
+    rpcResponse = JSON.parse(responseText);
   } catch {
     return { success: false, error: "Invalid JSON response from Athena." };
   }
@@ -53,28 +69,51 @@ export async function sendAthenaCommand({
     return { success: false, error: "Invalid response from Athena." };
   }
 
-  if (rpcResponse.error) {
-    return {
-      success: false,
-      error: rpcResponse.error.message || "Athena RPC failed.",
-    };
-  }
-
-  const result = rpcResponse.result;
-  if (
-    result &&
-    typeof result === "object" &&
-    "success" in result &&
-    (result.success === 0 || result.success === false)
-  ) {
+  const rpc = rpcResponse as Record<string, unknown>;
+  if (rpc.error) {
+    const rpcError = rpc.error;
     return {
       success: false,
       error:
-        "error" in result && typeof result.error === "string"
-          ? result.error
-          : "The device rejected the command.",
+        rpcError &&
+        typeof rpcError === "object" &&
+        "message" in rpcError &&
+        typeof rpcError.message === "string"
+          ? rpcError.message
+          : "Athena RPC failed.",
     };
   }
 
-  return { success: true, result };
+  const result = rpc.result;
+  if (typeof result === "string") {
+    if (result.toLowerCase().includes("queued")) {
+      return {
+        success: false,
+        error: "The device is offline; the command was queued but not delivered.",
+      };
+    }
+    return {
+      success: false,
+      error: result || "The device did not accept the command.",
+    };
+  }
+
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return { success: false, error: "Invalid command result from Athena." };
+  }
+
+  const commandResult = result as Record<string, unknown>;
+  if (commandResult.success === true || commandResult.success === 1) {
+    return { success: true, result };
+  }
+
+  const deviceError = commandResult.error;
+  if (typeof deviceError === "string" && deviceError) {
+    return {
+      success: false,
+      error: deviceError,
+    };
+  }
+
+  return { success: false, error: "The device did not accept the command." };
 }
