@@ -15,6 +15,40 @@ type MapboxTokenOptions = {
   token: string;
 };
 
+export async function validateCommaJwt(
+  jwt: string
+): Promise<{ success: true } | { success: false; error: string; status: number }> {
+  let response: Response;
+  try {
+    response = await fetch("https://api.comma.ai/v1/me", {
+      headers: { Authorization: `JWT ${jwt}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    return {
+      success: false,
+      error: "Could not reach Comma to validate the JWT.",
+      status: 502,
+    };
+  }
+
+  if (!response.ok) {
+    return {
+      success: false,
+      error:
+        response.status === 401 || response.status === 403
+          ? "Comma rejected this JWT. Check the token and try again."
+          : `Could not validate the Comma JWT (HTTP ${response.status}).`,
+      status:
+        response.status === 401 || response.status === 403
+          ? 400
+          : 502,
+    };
+  }
+  return { success: true };
+}
+
 export async function setMapboxToken({
   dongleId,
   jwt,

@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAppSettings } from "@/lib/app-settings";
 import { getCurrentSession } from "@/lib/auth-session";
+import { decryptCommaJwt } from "@/lib/comma-credential";
 import { sendAthenaCommand } from "@/lib/comma-athena";
 
 type Waypoint = {
@@ -32,20 +33,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const settings = await getAppSettings(session.user.id);
-    const jwt = settings.commaJwt;
-    const dongleId = settings.dongleId;
-
-    if (!jwt || !dongleId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "Add your Comma JWT and dongle ID in Settings first.",
-        },
-        { status: 500 }
-      );
-    }
-
     let body: unknown;
 
     try {
@@ -65,6 +52,31 @@ export async function POST(request: NextRequest) {
     }
 
     const input = body as Record<string, unknown>;
+    const settings = await getAppSettings(session.user.id);
+    const credentialKey =
+      typeof input.credentialKey === "string" ? input.credentialKey : "";
+    const dongleId = settings.dongleId;
+
+    if (!settings.commaJwtEncrypted || !settings.commaJwtIv || !dongleId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Add your Comma JWT and dongle ID in Settings first.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!credentialKey) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "This browser cannot unlock your saved Comma JWT. Re-enter it in Settings.",
+        },
+        { status: 400 }
+      );
+    }
 
     const latitude =
       typeof input.latitude === "number" ? input.latitude : Number.NaN;
@@ -79,7 +91,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let waypoints: Waypoint[] = [];
+    const waypoints: Waypoint[] = [];
 
     if (input.waypoints !== undefined) {
       if (!Array.isArray(input.waypoints)) {
@@ -148,6 +160,23 @@ export async function POST(request: NextRequest) {
     }
 
     const hasWaypoints = waypoints.length > 0;
+    let jwt: string;
+    try {
+      jwt = decryptCommaJwt(
+        settings.commaJwtEncrypted,
+        settings.commaJwtIv,
+        credentialKey
+      );
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Could not unlock the saved Comma JWT. Re-enter it in Settings.",
+        },
+        { status: 400 }
+      );
+    }
 
     const command = await sendAthenaCommand({
       dongleId,
@@ -196,7 +225,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
   try {
     const session = await getCurrentSession();
 
@@ -208,20 +237,75 @@ export async function DELETE() {
     }
 
     const settings = await getAppSettings(session.user.id);
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid route request." },
+        { status: 400 }
+      );
+    }
 
-    if (!settings.commaJwt || !settings.dongleId) {
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      typeof (body as Record<string, unknown>).credentialKey !== "string"
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Invalid route request." },
+        { status: 400 }
+      );
+    }
+    const credentialKey = (body as Record<string, string>).credentialKey;
+
+    if (
+      !settings.commaJwtEncrypted ||
+      !settings.commaJwtIv ||
+      !settings.dongleId
+    ) {
       return NextResponse.json(
         {
           success: false,
           error: "Add your Comma JWT and dongle ID in Settings first.",
         },
-        { status: 500 }
+        { status: 400 }
+      );
+    }
+
+    if (!credentialKey) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "This browser cannot unlock your saved Comma JWT. Re-enter it in Settings.",
+        },
+        { status: 400 }
+      );
+    }
+
+    let jwt: string;
+    try {
+      jwt = decryptCommaJwt(
+        settings.commaJwtEncrypted,
+        settings.commaJwtIv,
+        credentialKey
+      );
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Could not unlock the saved Comma JWT. Re-enter it in Settings.",
+        },
+        { status: 400 }
       );
     }
 
     const command = await sendAthenaCommand({
       dongleId: settings.dongleId,
-      jwt: settings.commaJwt,
+      jwt,
       method: "clearNavDestination",
     });
 

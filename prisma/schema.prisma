@@ -73,13 +73,14 @@ model Verification {
 }
 
 model AppSettings {
-  id          String   @id @default(cuid())
-  userId      String   @unique
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  dongleId    String   @default("")
-  mapboxToken String   @default("")
-  commaJwt    String   @default("")
-  updatedAt   DateTime @updatedAt
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dongleId          String   @default("")
+  mapboxToken       String   @default("")
+  commaJwtEncrypted String   @default("")
+  commaJwtIv        String   @default("")
+  updatedAt         DateTime @updatedAt
 }
 
 model SavedDestination {

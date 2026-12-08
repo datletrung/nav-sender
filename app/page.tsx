@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Brand } from "@/components/brand";
 import { InstallAppButton } from "@/components/install-app";
 import { AccountControls } from "@/components/account-controls";
+import { getStoredCommaCredentialKey } from "@/lib/comma-credential-client";
 import {
   NavigationMap,
   type PlannedRoute,
@@ -828,6 +829,12 @@ export default function Home() {
         longitude: destination.longitude,
         ...(waypoints.length > 0 ? { waypoints } : {}),
       };
+      const credentialKey = getStoredCommaCredentialKey();
+      if (!credentialKey) {
+        throw new Error(
+          "This browser cannot unlock your saved Comma JWT. Re-enter it in Settings."
+        );
+      }
 
       console.log("Sending navigation destination:", {
         latitude: requestBody.latitude,
@@ -842,7 +849,7 @@ export default function Home() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(requestBody),
+        body: JSON.stringify({ ...requestBody, credentialKey }),
       });
 
       const data = await response.json();
@@ -886,8 +893,17 @@ export default function Home() {
     setStatus(null);
 
     try {
+      const credentialKey = getStoredCommaCredentialKey();
+      if (!credentialKey) {
+        throw new Error(
+          "This browser cannot unlock your saved Comma JWT. Re-enter it in Settings."
+        );
+      }
+
       const response = await fetch("/api/send-destination", {
         method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credentialKey }),
       });
 
       const data = await response.json();

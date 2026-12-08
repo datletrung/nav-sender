@@ -5,6 +5,11 @@ import { useEffect, useState } from "react";
 import { Brand } from "@/components/brand";
 import { InstallAppButton } from "@/components/install-app";
 import { AccountControls } from "@/components/account-controls";
+import {
+  encryptCommaJwt,
+  getOrCreateCommaCredentialKey,
+  getStoredCommaCredentialKey,
+} from "@/lib/comma-credential-client";
 
 type Settings = {
   dongleId: string;
@@ -57,10 +62,25 @@ export default function SettingsPage() {
     setSaving(true);
     setStatus(null);
     try {
+      const requestBody: Record<string, string> = { dongleId, mapboxToken };
+      const needsCredential =
+        Boolean(commaJwt.trim()) ||
+        Boolean(mapboxToken.trim() && mapboxToken.trim() !== settings?.mapboxToken);
+      let credentialKey = needsCredential
+        ? getStoredCommaCredentialKey()
+        : null;
+      if (commaJwt.trim()) {
+        credentialKey = getOrCreateCommaCredentialKey();
+        const encrypted = await encryptCommaJwt(commaJwt.trim(), credentialKey);
+        requestBody.encryptedCommaJwt = encrypted.encryptedJwt;
+        requestBody.commaJwtIv = encrypted.iv;
+      }
+      if (credentialKey) requestBody.credentialKey = credentialKey;
+
       const response = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dongleId, mapboxToken, commaJwt }),
+        body: JSON.stringify(requestBody),
       });
       const data = await response.json();
       if (response.status === 401) {
@@ -90,7 +110,6 @@ export default function SettingsPage() {
         <div className="flex items-center gap-2 sm:gap-4">
           <InstallAppButton />
           <AccountControls />
-          <Link className="text-sm font-semibold text-slate-600 hover:text-emerald-800" href="/">← Back to map</Link>
         </div>
       </header>
 
@@ -98,7 +117,7 @@ export default function SettingsPage() {
         <div className="mb-6">
           <div className="text-xs font-bold tracking-widest text-emerald-800">YOUR CONNECTION</div>
           <h1 className="mb-2 mt-2 text-4xl font-bold tracking-tight text-slate-800">Settings</h1>
-          <p className="max-w-xl text-sm leading-relaxed text-slate-500">Connect your comma device and map. The Comma JWT stays server-side and is never shown back after saving.</p>
+          <p className="max-w-xl text-sm leading-relaxed text-slate-500">Connect your comma device and map. Your JWT is encrypted in this browser before it is saved.</p>
         </div>
 
         <form className="rounded-2xl border border-slate-200 bg-white p-5 shadow-lg sm:p-7" onSubmit={saveSettings}>
@@ -149,7 +168,25 @@ export default function SettingsPage() {
             className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 font-mono text-sm text-slate-700 outline-none placeholder:font-sans placeholder:text-slate-400 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
           />
           <div className="mt-1.5 text-xs text-slate-400">
-            {settings?.hasCommaJwt ? "Your Comma JWT is connected." : "Used only by the server to securely send destinations."}
+            {settings?.hasCommaJwt
+              ? "Your JWT is encrypted in the database. This browser's local key is needed to use it."
+              : "Validated with Comma, then encrypted before it is saved."}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+            <a
+              className="text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+              href="https://useradmin.comma.ai/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get your Comma JWT
+            </a>
+            <Link
+              className="text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+              href="/settings/link"
+            >
+              Link another browser with QR
+            </Link>
           </div>
 
           {status && (
@@ -159,11 +196,19 @@ export default function SettingsPage() {
           )}
 
           <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-100 pt-5 max-sm:items-start max-sm:flex-col">
-            <span className="text-xs text-slate-400">{loading ? "Loading settings…" : "Changes are saved to your database."}</span>
-            <button className="flex h-11 items-center gap-3 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={saving || loading || !dongleId.trim()}>
-              {saving ? "Saving…" : "Save settings"}
-              <span className="text-lg" aria-hidden="true">→</span>
-            </button>
+            <span className="text-xs text-slate-400">{loading ? "Loading settings…" : "The JWT is encrypted before it reaches the database."}</span>
+            <div className="flex items-center gap-4 max-sm:w-full max-sm:justify-between">
+              <Link
+                className="text-sm font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                href="/"
+              >
+                Back to map
+              </Link>
+              <button className="flex h-11 items-center gap-3 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-60" type="submit" disabled={saving || loading || !dongleId.trim()}>
+                {saving ? "Saving…" : "Save settings"}
+                <span className="text-lg" aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
         </form>
       </section>

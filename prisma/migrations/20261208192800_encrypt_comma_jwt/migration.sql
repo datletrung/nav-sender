@@ -1,0 +1,4 @@
+ALTER TABLE "AppSettings"
+DROP COLUMN "commaJwt",
+ADD COLUMN "commaJwtEncrypted" TEXT NOT NULL DEFAULT '',
+ADD COLUMN "commaJwtIv" TEXT NOT NULL DEFAULT '';

@@ -41,12 +41,33 @@ npm run build
 npm run start
 ```
 
-The Comma JWT is only used on the server and is never returned by the settings
-API. The Mapbox public token is used by the browser-side map and place search;
-when you change it in Settings, the server sends it to your configured Comma
-device before saving it. If Athena or the device does not acknowledge the
-command, the token update is not saved. Keep `.env` and `.env.local` private;
-both are ignored by git.
+The Comma JWT is encrypted in the browser with AES-256-GCM before being sent
+for storage. The database stores only the ciphertext and IV. A random
+encryption key is kept in this browser's local storage and sent over HTTPS only
+when the server needs to validate the JWT or authenticate a Comma request. The
+server decrypts it in memory and does not persist the plaintext. The key is not
+synced automatically. To link another browser without entering the JWT again,
+open **Link another browser with QR** in Settings on a browser that already has
+the key, then scan the code with the other device. The QR carries the key in a
+URL fragment, which is not sent in the page request; the linked browser still
+needs to sign in.
+
+This protects against a database-only disclosure, not a compromised server,
+browser, or same-origin script. In particular, local storage is accessible to
+JavaScript running on this origin, so protect the site against XSS and never
+log request bodies or credential headers. The server validates a newly entered
+JWT with Comma's `/v1/me` endpoint. It does not refresh JWTs; replace an expired
+or rejected token in Settings. The JWT is used to authenticate with Comma and
+Athena, not sent to the vehicle.
+
+The migration to encrypted credentials drops the old plaintext `commaJwt`
+column. Existing JWTs must be entered again after migrating; copies in
+pre-migration database backups are not changed by this migration. The Mapbox
+public token is separate and is used by the browser-side map and place search.
+When changed in Settings, the server sends it to your configured Comma device
+before saving it. If Athena or the device does not acknowledge the command, the
+token update is not saved. Keep `.env` and `.env.local` private; both are
+ignored by git.
 
 ## Learn More
 
