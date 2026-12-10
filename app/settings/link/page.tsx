@@ -226,29 +226,37 @@ export default function LinkBrowserPage() {
 
       setScannerStarting(false);
 
-      const scan = () => {
+      let lastScanAt = 0;
+      const scan = (now: number) => {
         if (!streamRef.current) return;
 
+        // Decoding every display frame at the camera's full resolution is
+        // unnecessarily expensive on iPhone. Scan a smaller frame about 5
+        // times per second instead.
         if (
+          now - lastScanAt >= 200 &&
           video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
           video.videoWidth > 0 &&
           video.videoHeight > 0
         ) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          lastScanAt = now;
+          const scale = Math.min(1, 720 / video.videoWidth);
+          canvas.width = Math.round(video.videoWidth * scale);
+          canvas.height = Math.round(video.videoHeight * scale);
 
           try {
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
             const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
             const code = decodeQr(imageData, imageData.width, imageData.height, {
-              inversionAttempts: "dontInvert",
+              inversionAttempts: "attemptBoth",
             });
             if (code?.data) {
               importScannedUrl(code.data);
               return;
             }
-          } catch {
-            setScannerError("The QR code could not be read. Adjust the camera and try again.");
+          } catch (cause) {
+            const detail = cause instanceof Error ? cause.message : String(cause);
+            setScannerError(`Scanner error: ${detail}`);
           }
         }
 
@@ -460,7 +468,7 @@ export default function LinkBrowserPage() {
                   )}
                 </div>
                 <p className="mt-2 text-center text-xs text-slate-500">
-                  Hold the QR code steady inside the frame.
+                  Hold the QR code steady inside the frame, keep it well lit, and move the phone closer until the code fills most of the frame.
                 </p>
               </div>
             )}
