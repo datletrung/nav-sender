@@ -43,6 +43,10 @@ export function storeCommaCredentialKey(key: string) {
   window.localStorage.setItem(STORAGE_KEY, key);
 }
 
+export function clearStoredCommaCredentialKey() {
+  window.localStorage.removeItem(STORAGE_KEY);
+}
+
 export function getOrCreateCommaCredentialKey() {
   const existingKey = getStoredCommaCredentialKey();
   if (existingKey) return existingKey;
