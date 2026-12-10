@@ -460,7 +460,7 @@ export function NavigationMap({
     return () => {
       controller.abort();
     };
-  }, [destination, userLocation, token]);
+  }, [destination, Boolean(userLocation), token]);
 
   // --------------------------------------------------
   // SELECT ROUTE
