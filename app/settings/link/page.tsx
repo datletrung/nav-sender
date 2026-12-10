@@ -13,11 +13,50 @@ import {
   validateCommaCredentialKey,
 } from "@/lib/comma-credential-client";
 
-type DetectedBarcode = { rawValue: string };
-type BrowserBarcodeDetector = {
-  detect: (source: HTMLVideoElement) => Promise<DetectedBarcode[]>;
-};
-type BarcodeDetectorConstructor = new (options?: { formats: string[] }) => BrowserBarcodeDetector;
+type JsQrResult = { data: string };
+type JsQrDecoder = (
+  imageData: ImageData,
+  width: number,
+  height: number,
+  options?: { inversionAttempts?: "dontInvert" | "onlyInvert" | "attemptBoth" | "invertFirst" }
+) => JsQrResult | null;
+
+declare global {
+  interface Window {
+    jsQR?: JsQrDecoder;
+  }
+}
+
+function loadQrDecoder(): Promise<JsQrDecoder> {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+
+  return new Promise((resolve, reject) => {
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[data-nav-sender-jsqr="true"]'
+    );
+
+    const handleLoad = () => {
+      if (window.jsQR) resolve(window.jsQR);
+      else reject(new Error("The QR scanner could not be loaded. Check your internet connection and try again."));
+    };
+    const handleError = () => reject(new Error("Could not load the QR scanner. Check your internet connection and try again."));
+
+    if (existingScript) {
+      existingScript.addEventListener("load", handleLoad, { once: true });
+      existingScript.addEventListener("error", handleError, { once: true });
+      if (window.jsQR) resolve(window.jsQR);
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js";
+    script.async = true;
+    script.dataset.navSenderJsqr = "true";
+    script.addEventListener("load", handleLoad, { once: true });
+    script.addEventListener("error", handleError, { once: true });
+    document.head.appendChild(script);
+  });
+}
 
 export default function LinkBrowserPage() {
   const pathname = usePathname();
@@ -143,31 +182,20 @@ export default function LinkBrowserPage() {
 
   async function startScanner() {
     setScannerError(null);
-
-    const Detector = (
-      window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }
-    ).BarcodeDetector;
-
-    if (!Detector) {
-      setScannerError(
-        "This browser does not provide built-in QR scanning. Try a current version of Chrome or Edge, or scan the displayed code with your device's camera app."
-      );
-      setScannerOpen(true);
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setScannerError(
-        "Camera access is unavailable. Open this page over HTTPS and allow camera access."
-      );
-      setScannerOpen(true);
-      return;
-    }
-
     setScannerStarting(true);
     setScannerOpen(true);
 
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScannerStarting(false);
+      setScannerError(
+        "Camera access is unavailable. Open this page in Safari over HTTPS, then try again."
+      );
+      return;
+    }
+
     try {
+      // Request camera access directly from the button tap. iOS Safari requires
+      // this user gesture before it will show the camera permission prompt.
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
@@ -186,28 +214,42 @@ export default function LinkBrowserPage() {
       }
 
       video.srcObject = stream;
+      video.setAttribute("playsinline", "true");
       await video.play();
 
-      const detector = new Detector({ formats: ["qr_code"] });
+      // jsQR works in Safari and does not depend on the experimental
+      // BarcodeDetector API.
+      const decodeQr = await loadQrDecoder();
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Could not initialize the QR scanner.");
+
       setScannerStarting(false);
 
-      const scan = async () => {
-        if (!streamRef.current || scanBusyRef.current) return;
-        scanBusyRef.current = true;
+      const scan = () => {
+        if (!streamRef.current) return;
 
-        try {
-          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-            const codes = await detector.detect(video);
-            const code = codes.find((item) => item.rawValue);
-            if (code) {
-              importScannedUrl(code.rawValue);
+        if (
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          video.videoWidth > 0 &&
+          video.videoHeight > 0
+        ) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+          try {
+            const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+            const code = decodeQr(imageData, imageData.width, imageData.height, {
+              inversionAttempts: "dontInvert",
+            });
+            if (code?.data) {
+              importScannedUrl(code.data);
               return;
             }
+          } catch {
+            setScannerError("The QR code could not be read. Adjust the camera and try again.");
           }
-        } catch {
-          setScannerError("The QR code could not be read. Adjust the camera and try again.");
-        } finally {
-          scanBusyRef.current = false;
         }
 
         if (streamRef.current) {
@@ -222,10 +264,14 @@ export default function LinkBrowserPage() {
       setScannerError(
         cause instanceof Error
           ? cause.name === "NotAllowedError"
-            ? "Camera permission was denied. Allow camera access in your browser settings and try again."
-            : cause.message
+            ? "Camera permission was denied. In iPhone Settings, open Safari → Camera and choose Allow, then reload this page and try again."
+            : cause.name === "NotFoundError"
+              ? "No camera was found on this device."
+              : cause.message
           : "Could not start the camera."
       );
+    } finally {
+      setScannerStarting(false);
     }
   }
 
