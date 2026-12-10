@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AccountControls } from "@/components/account-controls";
 import { Brand } from "@/components/brand";
@@ -13,13 +13,26 @@ import {
   validateCommaCredentialKey,
 } from "@/lib/comma-credential-client";
 
+type DetectedBarcode = { rawValue: string };
+type BrowserBarcodeDetector = {
+  detect: (source: HTMLVideoElement) => Promise<DetectedBarcode[]>;
+};
+type BarcodeDetectorConstructor = new (options?: { formats: string[] }) => BrowserBarcodeDetector;
+
 export default function LinkBrowserPage() {
   const pathname = usePathname();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const scanFrameRef = useRef<number | null>(null);
+  const scanBusyRef = useRef(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [availableKey, setAvailableKey] = useState<string | null>(null);
   const [imported, setImported] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerStarting, setScannerStarting] = useState(false);
+  const [scannerError, setScannerError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -77,6 +90,151 @@ export default function LinkBrowserPage() {
     void loadTransfer();
     return () => {
       active = false;
+    };
+  }, []);
+
+  function stopScanner() {
+    if (scanFrameRef.current !== null) {
+      cancelAnimationFrame(scanFrameRef.current);
+      scanFrameRef.current = null;
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) {
+      videoRef.current.pause();
+      videoRef.current.srcObject = null;
+    }
+    scanBusyRef.current = false;
+    setScannerOpen(false);
+    setScannerStarting(false);
+  }
+
+  function importScannedUrl(rawValue: string) {
+    try {
+      const scanned = new URL(rawValue);
+      if (
+        scanned.origin !== window.location.origin ||
+        scanned.pathname !== "/settings/link" ||
+        !scanned.hash
+      ) {
+        throw new Error("This QR code is not a Nav Sender browser-link code.");
+      }
+
+      const key = decodeURIComponent(scanned.hash.slice(1));
+      validateCommaCredentialKey(key);
+      stopScanner();
+
+      const currentKey = getStoredCommaCredentialKey();
+      if (currentKey && currentKey !== key) {
+        setPendingKey(key);
+      } else {
+        storeCommaCredentialKey(key);
+        setImported(true);
+        setError(null);
+      }
+    } catch (cause) {
+      setScannerError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not read a valid Nav Sender QR code."
+      );
+    }
+  }
+
+  async function startScanner() {
+    setScannerError(null);
+
+    const Detector = (
+      window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }
+    ).BarcodeDetector;
+
+    if (!Detector) {
+      setScannerError(
+        "This browser does not provide built-in QR scanning. Try a current version of Chrome or Edge, or scan the displayed code with your device's camera app."
+      );
+      setScannerOpen(true);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScannerError(
+        "Camera access is unavailable. Open this page over HTTPS and allow camera access."
+      );
+      setScannerOpen(true);
+      return;
+    }
+
+    setScannerStarting(true);
+    setScannerOpen(true);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+      });
+
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (!video) {
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        throw new Error("Could not initialize the camera preview.");
+      }
+
+      video.srcObject = stream;
+      await video.play();
+
+      const detector = new Detector({ formats: ["qr_code"] });
+      setScannerStarting(false);
+
+      const scan = async () => {
+        if (!streamRef.current || scanBusyRef.current) return;
+        scanBusyRef.current = true;
+
+        try {
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            const codes = await detector.detect(video);
+            const code = codes.find((item) => item.rawValue);
+            if (code) {
+              importScannedUrl(code.rawValue);
+              return;
+            }
+          }
+        } catch {
+          setScannerError("The QR code could not be read. Adjust the camera and try again.");
+        } finally {
+          scanBusyRef.current = false;
+        }
+
+        if (streamRef.current) {
+          scanFrameRef.current = requestAnimationFrame(scan);
+        }
+      };
+
+      scanFrameRef.current = requestAnimationFrame(scan);
+    } catch (cause) {
+      stopScanner();
+      setScannerOpen(true);
+      setScannerError(
+        cause instanceof Error
+          ? cause.name === "NotAllowedError"
+            ? "Camera permission was denied. Allow camera access in your browser settings and try again."
+            : cause.message
+          : "Could not start the camera."
+      );
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (scanFrameRef.current !== null) {
+        cancelAnimationFrame(scanFrameRef.current);
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
 
@@ -200,6 +358,73 @@ export default function LinkBrowserPage() {
               </p>
             </div>
           )}
+
+          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-800">Scan a QR code with this browser</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  Open the camera here and point it at the QR code shown on your other browser.
+                </p>
+              </div>
+              {!scannerOpen ? (
+                <button
+                  className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white transition hover:bg-emerald-900"
+                  onClick={() => void startScanner()}
+                  type="button"
+                  disabled={imported}
+                >
+                  <span aria-hidden="true">▣</span>
+                  Scan QR code
+                </button>
+              ) : (
+                <button
+                  className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700"
+                  onClick={stopScanner}
+                  type="button"
+                >
+                  Close scanner
+                </button>
+              )}
+            </div>
+
+            {scannerOpen && (
+              <div className="mt-4">
+                <div className="relative overflow-hidden rounded-xl bg-slate-950">
+                  <video
+                    ref={videoRef}
+                    className="aspect-[4/3] w-full object-cover"
+                    muted
+                    playsInline
+                  />
+                  {scannerStarting && (
+                    <div className="absolute inset-0 grid place-items-center bg-slate-950/70 text-sm font-medium text-white">
+                      Starting camera…
+                    </div>
+                  )}
+                  {!scannerStarting && !streamRef.current && !scannerError && (
+                    <div className="absolute inset-0 grid place-items-center text-sm text-white">
+                      Camera is not active.
+                    </div>
+                  )}
+                  {streamRef.current && (
+                    <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                      <div className="h-44 w-44 rounded-2xl border-2 border-emerald-300 shadow-[0_0_0_999px_rgba(0,0,0,0.28)]" />
+                    </div>
+                  )}
+                </div>
+                <p className="mt-2 text-center text-xs text-slate-500">
+                  Hold the QR code steady inside the frame.
+                </p>
+              </div>
+            )}
+
+            {scannerError && (
+              <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900" role="alert">
+                {scannerError}
+              </div>
+            )}
+          </div>
 
           {imported && (
             <div className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
