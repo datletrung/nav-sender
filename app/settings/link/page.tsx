@@ -15,7 +15,7 @@ import {
 
 type JsQrResult = { data: string };
 type JsQrDecoder = (
-  imageData: ImageData,
+  imageData: Uint8ClampedArray,
   width: number,
   height: number,
   options?: { inversionAttempts?: "dontInvert" | "onlyInvert" | "attemptBoth" | "invertFirst" }
@@ -247,7 +247,7 @@ export default function LinkBrowserPage() {
           try {
             context.drawImage(video, 0, 0, canvas.width, canvas.height);
             const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-            const code = decodeQr(imageData, imageData.width, imageData.height, {
+            const code = decodeQr(imageData.data, imageData.width, imageData.height, {
               inversionAttempts: "attemptBoth",
             });
             if (code?.data) {
