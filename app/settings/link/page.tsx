@@ -8,6 +8,7 @@ import { AccountControls } from "@/components/account-controls";
 import { Brand } from "@/components/brand";
 import { InstallAppButton } from "@/components/install-app";
 import {
+  clearStoredCommaCredentialKey,
   getStoredCommaCredentialKey,
   storeCommaCredentialKey,
   validateCommaCredentialKey,
@@ -316,6 +317,22 @@ export default function LinkBrowserPage() {
     };
   }, []);
 
+  function clearLocalKey() {
+    const confirmed = window.confirm(
+      "Clear this browser's local encryption key? Any Comma JWT encrypted with this key will no longer be accessible in this browser. You will need to link another browser or enter your JWT again. Continue?"
+    );
+    if (!confirmed) return;
+
+    stopScanner();
+    clearStoredCommaCredentialKey();
+    setAvailableKey(null);
+    setShareUrl(null);
+    setImported(false);
+    setPendingKey(null);
+    setError(null);
+    setScannerError(null);
+  }
+
   function revealQrCode() {
     if (!availableKey) return;
     const transferUrl = new URL("/settings/link", window.location.origin);
@@ -413,72 +430,91 @@ export default function LinkBrowserPage() {
             </div>
           )}
 
-          <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-slate-800">Scan a QR code with this browser</h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Open the camera here and point it at the QR code shown on your other browser.
-                </p>
+          {(availableKey || imported || pendingKey) ? (
+            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-800">Local encryption key found</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                    This browser already has a key saved. Clear it only if you want to link a different browser key.
+                  </p>
+                </div>
+                <button
+                  className="h-10 shrink-0 rounded-lg border border-red-200 bg-white px-4 text-sm font-bold text-red-700 transition hover:bg-red-50"
+                  onClick={clearLocalKey}
+                  type="button"
+                >
+                  Clear saved key
+                </button>
               </div>
-              {!scannerOpen ? (
-                <button
-                  className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white transition hover:bg-emerald-900"
-                  onClick={() => void startScanner()}
-                  type="button"
-                  disabled={imported}
-                >
-                  <span aria-hidden="true">▣</span>
-                  Scan QR code
-                </button>
-              ) : (
-                <button
-                  className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700"
-                  onClick={stopScanner}
-                  type="button"
-                >
-                  Close scanner
-                </button>
+            </div>
+          ) : (
+            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-800">Scan a QR code with this browser</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                    Open the camera here and point it at the QR code shown on your other browser.
+                  </p>
+                </div>
+                {!scannerOpen ? (
+                  <button
+                    className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-emerald-800 px-4 text-sm font-bold text-white transition hover:bg-emerald-900"
+                    onClick={() => void startScanner()}
+                    type="button"
+                  >
+                    <span aria-hidden="true">▣</span>
+                    Scan QR code
+                  </button>
+                ) : (
+                  <button
+                    className="h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700"
+                    onClick={stopScanner}
+                    type="button"
+                  >
+                    Close scanner
+                  </button>
+                )}
+              </div>
+
+              {scannerOpen && (
+                <div className="mt-4">
+                  <div className="relative overflow-hidden rounded-xl bg-slate-950">
+                    <video
+                      ref={videoRef}
+                      className="aspect-[4/3] w-full object-cover"
+                      muted
+                      playsInline
+                    />
+                    {scannerStarting && (
+                      <div className="absolute inset-0 grid place-items-center bg-slate-950/70 text-sm font-medium text-white">
+                        Starting camera…
+                      </div>
+                    )}
+                    {!scannerStarting && !streamRef.current && !scannerError && (
+                      <div className="absolute inset-0 grid place-items-center text-sm text-white">
+                        Camera is not active.
+                      </div>
+                    )}
+                    {streamRef.current && (
+                      <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                        <div className="h-44 w-44 rounded-2xl border-2 border-emerald-300 shadow-[0_0_0_999px_rgba(0,0,0,0.28)]" />
+                      </div>
+                    )}
+                  </div>
+                  <p className="mt-2 text-center text-xs text-slate-500">
+                    Hold the QR code steady inside the frame, keep it well lit, and move the phone closer until the code fills most of the frame.
+                  </p>
+                </div>
+              )}
+
+              {scannerError && (
+                <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900" role="alert">
+                  {scannerError}
+                </div>
               )}
             </div>
-
-            {scannerOpen && (
-              <div className="mt-4">
-                <div className="relative overflow-hidden rounded-xl bg-slate-950">
-                  <video
-                    ref={videoRef}
-                    className="aspect-[4/3] w-full object-cover"
-                    muted
-                    playsInline
-                  />
-                  {scannerStarting && (
-                    <div className="absolute inset-0 grid place-items-center bg-slate-950/70 text-sm font-medium text-white">
-                      Starting camera…
-                    </div>
-                  )}
-                  {!scannerStarting && !streamRef.current && !scannerError && (
-                    <div className="absolute inset-0 grid place-items-center text-sm text-white">
-                      Camera is not active.
-                    </div>
-                  )}
-                  {streamRef.current && (
-                    <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                      <div className="h-44 w-44 rounded-2xl border-2 border-emerald-300 shadow-[0_0_0_999px_rgba(0,0,0,0.28)]" />
-                    </div>
-                  )}
-                </div>
-                <p className="mt-2 text-center text-xs text-slate-500">
-                  Hold the QR code steady inside the frame, keep it well lit, and move the phone closer until the code fills most of the frame.
-                </p>
-              </div>
-            )}
-
-            {scannerError && (
-              <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900" role="alert">
-                {scannerError}
-              </div>
-            )}
-          </div>
+          )}
 
           {imported && (
             <div className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
