@@ -112,55 +112,123 @@ const SEARCH_DEBOUNCE = 1200;
  * Intermediate coordinates are route-shaping points, so via is true.
  * We limit the number of points to avoid exceeding the Nav Alpha limit.
  */
+function distanceMeters(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number }
+): number {
+  const earthRadius = 6371000;
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const dLat = toRadians(b.latitude - a.latitude);
+  const dLon = toRadians(b.longitude - a.longitude);
+  const lat1 = toRadians(a.latitude);
+  const lat2 = toRadians(b.latitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * earthRadius * Math.asin(Math.sqrt(h));
+}
+
+/**
+ * Project the latest vehicle position onto the selected route and sample
+ * only the remaining route geometry. Returns null when the vehicle is
+ * sufficiently far from the selected route that it should be replanned.
+ */
 function buildRouteWaypoints(
   route: PlannedRoute | null,
+  location: { latitude: number; longitude: number },
   maxWaypoints = MAX_ROUTE_WAYPOINTS
-): NavWaypoint[] {
-  if (!route || !Array.isArray(route.coordinates)) {
+): NavWaypoint[] | null {
+  if (!route || !Array.isArray(route.coordinates) || route.coordinates.length < 2) {
     return [];
   }
 
-  const intermediate = route.coordinates
-    .slice(1, -1)
-    .filter(
-      (coordinate) =>
-        Array.isArray(coordinate) &&
-        coordinate.length >= 2 &&
-        Number.isFinite(coordinate[0]) &&
-        Number.isFinite(coordinate[1])
+  const coordinates = route.coordinates.filter(
+    (point) =>
+      Array.isArray(point) &&
+      point.length >= 2 &&
+      Number.isFinite(point[0]) &&
+      Number.isFinite(point[1])
+  );
+  if (coordinates.length < 2 || maxWaypoints <= 0) return [];
+
+  const referenceLat = (location.latitude * Math.PI) / 180;
+  const metersPerDegreeLat = 111320;
+  const metersPerDegreeLon = 111320 * Math.cos(referenceLat);
+  const project = (point: [number, number]) => ({
+    x: (point[0] - location.longitude) * metersPerDegreeLon,
+    y: (point[1] - location.latitude) * metersPerDegreeLat,
+  });
+
+  const projected = coordinates.map(project);
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  let nearestSegment = 0;
+  let nearestT = 0;
+
+  for (let i = 0; i < projected.length - 1; i++) {
+    const a = projected[i];
+    const b = projected[i + 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared === 0
+      ? 0
+      : Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / lengthSquared));
+    const x = a.x + t * dx;
+    const y = a.y + t * dy;
+    const distance = Math.hypot(x, y);
+
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestSegment = i;
+      nearestT = t;
+    }
+  }
+
+  if (nearestDistance > 150) return null;
+
+  const remaining: [number, number][] = [];
+  const start = coordinates[nearestSegment];
+  const end = coordinates[nearestSegment + 1];
+  remaining.push([
+    start[0] + (end[0] - start[0]) * nearestT,
+    start[1] + (end[1] - start[1]) * nearestT,
+  ]);
+  remaining.push(...coordinates.slice(nearestSegment + 1));
+
+  if (remaining.length <= 2) return [];
+
+  const cumulative = [0];
+  for (let i = 1; i < remaining.length; i++) {
+    cumulative.push(
+      cumulative[i - 1] +
+        distanceMeters(
+          { latitude: remaining[i - 1][1], longitude: remaining[i - 1][0] },
+          { latitude: remaining[i][1], longitude: remaining[i][0] }
+        )
     );
-
-  if (!intermediate.length || maxWaypoints <= 0) {
-    return [];
   }
 
-  const count = Math.min(intermediate.length, maxWaypoints);
+  const total = cumulative[cumulative.length - 1];
+  if (total <= 0) return [];
 
-  // If the route has only one intermediate point, use its midpoint.
-  if (count === 1) {
-    const [longitude, latitude] =
-      intermediate[Math.floor(intermediate.length / 2)];
-
-    return [{ latitude, longitude, via: true }];
-  }
-
+  const count = Math.min(maxWaypoints, remaining.length - 2);
   const waypoints: NavWaypoint[] = [];
-  const usedIndexes = new Set<number>();
+  for (let i = 1; i <= count; i++) {
+    const target = (total * i) / (count + 1);
+    let segment = 1;
+    while (segment < cumulative.length - 1 && cumulative[segment] < target) {
+      segment++;
+    }
 
-  // Spread selected points evenly across the intermediate route geometry.
-  for (let i = 0; i < count; i++) {
-    const index = Math.round(
-      (i * (intermediate.length - 1)) / (count - 1)
-    );
-
-    if (usedIndexes.has(index)) continue;
-    usedIndexes.add(index);
-
-    const [longitude, latitude] = intermediate[index];
+    const segmentStart = cumulative[segment - 1];
+    const segmentLength = cumulative[segment] - segmentStart;
+    const t = segmentLength > 0 ? (target - segmentStart) / segmentLength : 0;
+    const [lon1, lat1] = remaining[segment - 1];
+    const [lon2, lat2] = remaining[segment];
 
     waypoints.push({
-      latitude,
-      longitude,
+      latitude: lat1 + (lat2 - lat1) * t,
+      longitude: lon1 + (lon2 - lon1) * t,
       via: true,
     });
   }
@@ -203,7 +271,11 @@ export default function Home() {
   const [userLocation, setUserLocation] = useState<{
     latitude: number;
     longitude: number;
+    timestamp: number;
+    heading: number | null;
+    speed: number | null;
   } | null>(null);
+  const userLocationRef = useRef<typeof userLocation>(null);
 
   const [modalKind, setModalKind] = useState<DestinationKind>("SAVED");
   const [modalName, setModalName] = useState("");
@@ -304,22 +376,29 @@ export default function Home() {
   useEffect(() => {
     if (!navigator.geolocation) return;
 
-    navigator.geolocation.getCurrentPosition(
+    const watchId = navigator.geolocation.watchPosition(
       (position) => {
-        setUserLocation({
+        const latest = {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
-        });
+          timestamp: position.timestamp,
+          heading: position.coords.heading,
+          speed: position.coords.speed,
+        };
+        userLocationRef.current = latest;
+        setUserLocation(latest);
       },
       (error) => {
-        console.warn("Could not get user location:", error.message);
+        console.warn("Could not watch user location:", error.message);
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 60000,
+        timeout: 15000,
+        maximumAge: 0,
       }
     );
+
+    return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
   // --------------------------------------------------
@@ -339,10 +418,11 @@ export default function Home() {
         types: "address,poi,place,locality,postcode",
       });
 
-      if (userLocation) {
+      const latestLocation = userLocationRef.current;
+      if (latestLocation) {
         params.set(
           "proximity",
-          `${userLocation.longitude},${userLocation.latitude}`
+          `${latestLocation.longitude},${latestLocation.latitude}`
         );
       }
 
@@ -361,7 +441,7 @@ export default function Home() {
 
       return (data.features || []) as SearchResult[];
     },
-    [settings?.mapboxToken, userLocation]
+    [settings?.mapboxToken]
   );
 
   // --------------------------------------------------
@@ -556,7 +636,6 @@ export default function Home() {
   }, [
     query,
     settings?.mapboxToken,
-    userLocation,
     destination,
     runMainSearch,
   ]);
@@ -614,7 +693,6 @@ export default function Home() {
     modalOpen,
     modalLocation,
     settings?.mapboxToken,
-    userLocation,
     runModalSearch,
   ]);
 
@@ -821,14 +899,78 @@ export default function Home() {
     setStatus(null);
 
     try {
-      // Convert the selected Mapbox route into Nav Alpha waypoints.
-      const waypoints = buildRouteWaypoints(selectedRoute);
+      const latestLocation = userLocationRef.current;
+      const now = Date.now();
+
+      if (
+        !latestLocation ||
+        now - latestLocation.timestamp > 15000 ||
+        latestLocation.timestamp - now > 5000
+      ) {
+        throw new Error(
+          "Waiting for a fresh GPS position. Make sure location access is enabled and try again."
+        );
+      }
+
+      let routeForSending = selectedRoute;
+      let waypoints = buildRouteWaypoints(routeForSending, latestLocation);
+
+      // If the vehicle is no longer close to the displayed route, calculate
+      // a new route from its current position rather than sending stale points.
+      if (waypoints === null) {
+        if (!settings?.mapboxToken) {
+          throw new Error("Mapbox is not configured. Cannot refresh the route.");
+        }
+
+        const coordinates = [
+          `${latestLocation.longitude},${latestLocation.latitude}`,
+          `${destination.longitude},${destination.latitude}`,
+        ].join(";");
+
+        const params = new URLSearchParams({
+          alternatives: "false",
+          geometries: "geojson",
+          overview: "full",
+          access_token: settings.mapboxToken,
+        });
+
+        const routeResponse = await fetch(
+          `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?${params.toString()}`
+        );
+        if (!routeResponse.ok) {
+          throw new Error("Could not refresh the route from your current location.");
+        }
+
+        const routeData = await routeResponse.json();
+        const freshRoute = routeData.routes?.[0];
+        if (
+          routeData.code !== "Ok" ||
+          !freshRoute?.geometry?.coordinates?.length
+        ) {
+          throw new Error(routeData.message || "No refreshed driving route was found.");
+        }
+
+        routeForSending = {
+          id: "fresh-route",
+          index: 0,
+          distance: freshRoute.distance,
+          duration: freshRoute.duration,
+          coordinates: freshRoute.geometry.coordinates,
+          geometry: freshRoute.geometry,
+        };
+        waypoints = buildRouteWaypoints(routeForSending, latestLocation);
+      }
+
+      if (waypoints === null) {
+        throw new Error("The refreshed route does not match your current position. Try again.");
+      }
 
       const requestBody = {
         latitude: destination.latitude,
         longitude: destination.longitude,
         ...(waypoints.length > 0 ? { waypoints } : {}),
       };
+
       const credentialKey = getStoredCommaCredentialKey();
       if (!credentialKey) {
         throw new Error(
@@ -839,7 +981,8 @@ export default function Home() {
       console.log("Sending navigation destination:", {
         latitude: requestBody.latitude,
         longitude: requestBody.longitude,
-        selectedRouteId: selectedRoute?.id ?? null,
+        selectedRouteId: routeForSending?.id ?? null,
+        gpsAgeMs: now - latestLocation.timestamp,
         waypointCount: waypoints.length,
         waypoints,
       });
